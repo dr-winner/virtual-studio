@@ -20,6 +20,7 @@ import {
 } from "./segmenter.ts";
 import { reviewSilhouette, silhouetteOf, type Silhouette } from "./silhouette.ts";
 import { setById, SETS, type SetVariant } from "./sets.ts";
+import { mediaStepSeconds, segmentEveryFor } from "./timing.ts";
 import { WebGL2Compositor } from "./webgl-compositor.ts";
 
 export type Indicator = "off" | "camera" | "test" | "recording";
@@ -109,6 +110,8 @@ export class VirtualStudio {
   private lastBitmapAt = 0;
   private lastMissAt = 0;
   private resetHistory = true;
+  private offline = false;
+  private lastMediaTime: number | null = null;
   private historyGen = 0;
   private recordTimer = 0;
   /** How the active MODNet session was loaded. MediaPipe ignores this. */
@@ -205,6 +208,16 @@ export class VirtualStudio {
   setMatteView(on: boolean): void {
     this.matteView = on;
     this.emit();
+  }
+
+  /** Kit renders segment every frame and do not drop quality. Set this before start. */
+  setOffline(on: boolean): void {
+    this.offline = on;
+  }
+
+  /** Choose the matte before the first boot so a URL and a click share one path. */
+  preferSegmenter(choice: SegmenterChoice): void {
+    this.segmenterChoice = choice;
   }
 
   async preload(): Promise<void> {
@@ -340,6 +353,7 @@ export class VirtualStudio {
       return;
     }
     this.running = true;
+    this.lastMediaTime = null;
     this.lastBitmapAt = performance.now();
     this.lastTick = this.lastBitmapAt;
     this.message = "";
@@ -469,7 +483,8 @@ export class VirtualStudio {
     const compositor = this.compositor;
     const segmenter = this.segmenter;
     if (!compositor || !segmenter) return;
-    const settings = qualitySettings(this.quality.level);
+    const preset = qualitySettings(this.offline ? 2 : this.quality.level);
+    const settings = { ...preset, segmentEvery: segmentEveryFor(this.offline, preset.segmentEvery) };
     if (compositor && settings.drawWidth) {
       compositor.resize(settings.drawWidth, settings.drawHeight);
     }
@@ -485,7 +500,13 @@ export class VirtualStudio {
     }
     this.lastBitmapAt = now;
     const rawMs = Math.max(0, now - this.lastTick);
-    const dt = Math.min(0.25, Math.max(1 / 120, rawMs / 1000));
+    const clock = this.capture.mediaClock();
+    let dt = Math.min(0.25, Math.max(1 / 120, rawMs / 1000));
+    if (clock) {
+      dt = mediaStepSeconds(this.lastMediaTime, clock.time, clock.duration);
+      if (this.lastMediaTime !== null && dt > 0.25) this.resetHistory = true;
+      this.lastMediaTime = clock.time;
+    }
     this.lastTick = now;
     this.segmentTick++;
     const shouldSegment = this.segmentTick % settings.segmentEvery === 0;
@@ -547,7 +568,7 @@ export class VirtualStudio {
     const framed = this.features.camera;
     const hands = this.armReach > 0.5 && framed;
     const target = seatBehindDesk(framed ? this.lastCue : null, this.lastBounds, this.variant, framed);
-    this.placement = framed ? lerpPlacement(this.placement, target, 0.22) : target;
+    this.placement = framed ? lerpPlacement(this.placement, target, this.offline ? 1 : 0.22) : target;
     const deskEdge = this.variant.deskEdge;
     const plate = this.plateStats.get(this.variant.id);
     let timing;
@@ -567,7 +588,7 @@ export class VirtualStudio {
         dt,
         showMatte: this.matteView,
         resetHistory: this.resetHistory,
-        time: now / 1000,
+        time: clock ? clock.time : now / 1000,
         softMatte: segmenter.id === "modnet",
         edgeTau: segmenter.id === "modnet" && this.backlit ? 0.09 : 0.02,
         grade: this.grade,
@@ -595,7 +616,7 @@ export class VirtualStudio {
     const frameMs = inferenceMs + timing.cpuMs;
     this.frameTimes.push(frameMs);
     if (this.frameTimes.length > 24) this.frameTimes.shift();
-    const next = stepQuality(this.quality, this.frameTimes, now);
+    const next = this.offline ? this.quality : stepQuality(this.quality, this.frameTimes, now);
     if (next.level !== this.quality.level) {
       this.markReport(`quality ${this.quality.level} -> ${next.level}`);
       this.quality = next;

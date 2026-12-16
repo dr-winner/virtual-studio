@@ -24,3 +24,25 @@ export function fileInputUrl(href: string): string | null {
   if (target.username || target.password) return null;
   return target.href;
 }
+
+/** `?offline=1` segments every frame and times the blend from the media clock. */
+export function offlineRequested(href: string): boolean {
+  try {
+    return new URL(href).searchParams.get("offline") === "1";
+  } catch {
+    return false;
+  }
+}
+
+const SEGMENTERS = new Set(["auto", "modnet", "mediapipe-selfie"]);
+
+/** `?segmenter=` selects the same radios the page already has. */
+export function segmenterRequested(href: string): string | null {
+  try {
+    const value = new URL(href).searchParams.get("segmenter");
+    if (!value || !SEGMENTERS.has(value)) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}

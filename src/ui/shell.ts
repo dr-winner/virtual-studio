@@ -4,7 +4,7 @@ import { VirtualStudio, type FixtureId, type StudioStatus } from "../pipeline/pi
 import { SEGMENTER_CHOICES, type SegmenterChoice } from "../pipeline/segmenter.ts";
 import { SETS } from "../pipeline/sets.ts";
 import { DEVICE_REPORT_MS } from "../pipeline/device-report.ts";
-import { fileInputUrl } from "./file-input.ts";
+import { fileInputUrl, offlineRequested, segmenterRequested } from "./file-input.ts";
 
 export function mount(root: Element): void {
   root.innerHTML = `
@@ -165,6 +165,11 @@ export function mount(root: Element): void {
   call.addEventListener("click", () => run(() => studio.startFixture("call")));
   const requested = fileInputUrl(window.location.href);
   const rejectedInput = !requested && new URL(window.location.href).searchParams.has("input");
+  if (offlineRequested(window.location.href)) studio.setOffline(true);
+  const segmenter = segmenterRequested(window.location.href);
+  if (segmenter === "auto" || segmenter === "modnet" || segmenter === "mediapipe-selfie") {
+    studio.preferSegmenter(segmenter);
+  }
   if (requested) run(() => studio.startFile(requested));
   stop.addEventListener("click", () => studio.stop());
   matte.addEventListener("change", () => studio.setMatteView(matte.checked));

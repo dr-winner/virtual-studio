@@ -75,6 +75,16 @@ export class CaptureSession {
     }
   }
 
+  /** Media clock for a file. Cameras return null so the blend stays on wall time. */
+  mediaClock(): { time: number; duration: number } | null {
+    if (this.kind !== "file" || !this.video) return null;
+    const duration = this.video.duration;
+    return {
+      time: this.video.currentTime,
+      duration: Number.isFinite(duration) ? duration : 0,
+    };
+  }
+
   async take(): Promise<ImageBitmap | null> {
     if (this.latestFrame) {
       const frame = this.latestFrame;

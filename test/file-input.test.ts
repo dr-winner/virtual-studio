@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fileInputUrl } from "../src/ui/file-input.ts";
+import { fileInputUrl, offlineRequested, segmenterRequested } from "../src/ui/file-input.ts";
 
 const page = "http://127.0.0.1:4173/";
 
@@ -17,6 +17,13 @@ test("a same-origin path is the video to play", () => {
     fileInputUrl("http://127.0.0.1:4173/studio/?input=clips/take.mp4"),
     "http://127.0.0.1:4173/studio/clips/take.mp4",
   );
+});
+
+test("offline and segmenter params stay on this origin", () => {
+  assert.equal(offlineRequested(`${page}?offline=1&input=/fixtures/mixkit-4834-desk.mp4`), true);
+  assert.equal(offlineRequested(page), false);
+  assert.equal(segmenterRequested(`${page}?segmenter=mediapipe-selfie`), "mediapipe-selfie");
+  assert.equal(segmenterRequested(`${page}?segmenter=other`), null);
 });
 
 test("a missing param stays on the camera buttons", () => {
