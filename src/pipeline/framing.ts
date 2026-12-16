@@ -104,15 +104,9 @@ export function hasVerticalSeam(columns: number[], minRun = 6, delta = 0.045): b
 /** Procedural desk shade, 0–1, shared with the compositor. No tiled photo. */
 export function deskShade(screenX: number, screenY: number, horizon: number, far: number, near: number): number {
   const worldX = deskPlaneX(screenX, screenY, horizon);
-  const plank = Math.floor(worldX * 1.7);
-  const plankN = hash2(plank, 2);
-  const grain = hash2(Math.floor(worldX * 37), Math.floor((screenY - horizon) * 5));
+  const slow = 0.5 + 0.5 * Math.sin(worldX * 3.1 + 1.7);
+  const grain = 0.5 + 0.5 * Math.sin(worldX * 28 + screenY * 12);
   const along = (screenY - far) / Math.max(near - far, 0.001);
   const falloff = 0.82 + 0.18 * Math.min(1, Math.max(0, along));
-  return (0.42 + 0.38 * plankN) * (0.9 + 0.1 * grain) * falloff;
-}
-
-function hash2(x: number, y: number): number {
-  const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return n - Math.floor(n);
+  return (0.7 + 0.35 * slow) * (0.94 + 0.06 * grain) * falloff;
 }

@@ -32,11 +32,13 @@ void main() {
 
 export const FG_FRAG = `#version 300 es
 precision highp float;
-uniform sampler2D u_fg;
 uniform vec3 u_grade;
+uniform vec3 u_wood;
+uniform vec2 u_keyDir;
 uniform float u_deskEdge;
-uniform float u_woodTop;
-uniform float u_fitDesk;
+uniform float u_deskNear;
+uniform float u_deskFace;
+uniform float u_horizon;
 in vec2 v_uv;
 out vec4 fragColor;
 vec3 srgbToLinear(vec3 c) {
@@ -50,19 +52,32 @@ vec3 linearToSrgb(vec3 c) {
   return mix(lo, hi, step(vec3(0.0031308), c));
 }
 void main() {
-  vec2 uv = v_uv;
-  if (u_fitDesk > 0.5) {
-    if (v_uv.y < u_deskEdge) {
-      fragColor = vec4(0.0);
-      return;
-    }
-    float span = max(1.0 - u_deskEdge, 0.001);
-    float t = clamp((v_uv.y - u_deskEdge) / span, 0.0, 1.0);
-    uv = vec2(v_uv.x, mix(u_woodTop, 1.0, t));
+  if (v_uv.y < u_deskEdge || v_uv.y > u_deskFace || u_deskEdge > 1.0) {
+    fragColor = vec4(0.0);
+    return;
   }
-  vec4 desk = texture(u_fg, uv);
-  vec3 lin = srgbToLinear(desk.rgb) * u_grade;
-  fragColor = vec4(linearToSrgb(clamp(lin, 0.0, 1.0)), desk.a);
+  float depth = max(v_uv.y - u_horizon, 0.02);
+  float worldX = (v_uv.x - 0.5) / depth;
+  float slow = 0.5 + 0.5 * sin(worldX * 3.1 + 1.7);
+  float grain = 0.5 + 0.5 * sin(worldX * 28.0 + v_uv.y * 12.0);
+  vec3 col = srgbToLinear(u_wood) * (0.7 + 0.35 * slow);
+  col *= 0.94 + 0.06 * grain;
+  vec2 key = u_keyDir;
+  float keyLen = length(key);
+  vec2 keyN = keyLen > 0.001 ? key / keyLen : vec2(0.2, -0.6);
+  float lit = clamp(dot(vec2(v_uv.x - 0.5, -0.25), keyN) * 0.5 + 0.55, 0.0, 1.0);
+  col *= mix(0.74, 1.16, lit);
+  if (v_uv.y > u_deskNear) {
+    float down = clamp((v_uv.y - u_deskNear) / max(u_deskFace - u_deskNear, 0.001), 0.0, 1.0);
+    col *= mix(0.7, 0.48, down);
+  } else {
+    float along = clamp((v_uv.y - u_deskEdge) / max(u_deskNear - u_deskEdge, 0.001), 0.0, 1.0);
+    col *= mix(0.84, 1.0, along);
+    float lip = smoothstep(u_deskNear - 0.016, u_deskNear - 0.003, v_uv.y);
+    col += vec3(0.05, 0.03, 0.012) * lip * lit;
+  }
+  col *= u_grade;
+  fragColor = vec4(linearToSrgb(clamp(col, 0.0, 1.0)), 1.0);
 }
 `;
 
@@ -260,7 +275,10 @@ uniform float u_matteView;
 uniform float u_time;
 uniform float u_furniture;
 uniform float u_deskEdge;
-uniform float u_woodTop;
+uniform float u_deskNear;
+uniform float u_deskFace;
+uniform float u_horizon;
+uniform vec3 u_wood;
 uniform float u_armReach;
 uniform vec3 u_grade;
 uniform vec3 u_fill;
@@ -392,14 +410,32 @@ void main() {
   vec3 plateBlur = srgbToLinear(texture(u_plateBlur, v_uv).rgb) * u_grade;
   vec3 bg = mix(plate, plateBlur, clamp(u_defocus, 0.0, 1.0));
 
-  // Desk sample matches deskSampleY: woodTop..1 stretched across deskEdge..1.
-  float deskSpan = max(1.0 - u_deskEdge, 0.001);
-  float deskT = clamp((v_uv.y - u_deskEdge) / deskSpan, 0.0, 1.0);
-  float deskTexY = mix(u_woodTop, 1.0, deskT);
-  float onDeskRow = step(u_deskEdge, v_uv.y);
-  vec4 desk = texture(u_fg, vec2(v_uv.x, deskTexY));
-  float deskA = (u_furniture > 0.5 && onDeskRow > 0.5) ? desk.a : 0.0;
-  vec3 deskRgb = srgbToLinear(desk.rgb) * u_grade;
+  // Procedural desk. Matches deskShade / deskPlaneX: grain converges on the horizon.
+  float deskDepth = max(v_uv.y - u_horizon, 0.02);
+  float deskWorldX = (v_uv.x - 0.5) / deskDepth;
+  float deskSlow = 0.5 + 0.5 * sin(deskWorldX * 3.1 + 1.7);
+  float deskGrain = 0.5 + 0.5 * sin(deskWorldX * 28.0 + v_uv.y * 12.0);
+  vec3 deskRgb = srgbToLinear(u_wood) * (0.7 + 0.35 * deskSlow);
+  deskRgb *= 0.94 + 0.06 * deskGrain;
+  vec2 deskKey = u_keyDir;
+  float deskKeyLen = length(deskKey);
+  vec2 deskKeyN = deskKeyLen > 0.001 ? deskKey / deskKeyLen : vec2(0.2, -0.6);
+  float deskLit = clamp(dot(vec2(v_uv.x - 0.5, -0.25), deskKeyN) * 0.5 + 0.55, 0.0, 1.0);
+  deskRgb *= mix(0.74, 1.16, deskLit);
+  float onTop = step(u_deskEdge, v_uv.y) * step(v_uv.y, u_deskNear);
+  float onFace = step(u_deskNear, v_uv.y) * step(v_uv.y, u_deskFace);
+  if (onTop > 0.5) {
+    float alongTop = clamp((v_uv.y - u_deskEdge) / max(u_deskNear - u_deskEdge, 0.001), 0.0, 1.0);
+    deskRgb *= mix(0.84, 1.0, alongTop);
+    float lip = smoothstep(u_deskNear - 0.016, u_deskNear - 0.003, v_uv.y);
+    deskRgb += vec3(0.05, 0.03, 0.012) * lip * deskLit;
+  }
+  if (onFace > 0.5) {
+    float downFace = clamp((v_uv.y - u_deskNear) / max(u_deskFace - u_deskNear, 0.001), 0.0, 1.0);
+    deskRgb *= mix(0.7, 0.48, downFace);
+  }
+  deskRgb *= u_grade;
+  float deskA = (u_furniture > 0.5 && u_deskEdge < 1.0) ? max(onTop, onFace) : 0.0;
 
   if (u_shadowStrength > 0.001 && deskA < 0.04) {
     float sh = texture(u_shadow, v_uv).r * u_shadowStrength;
@@ -407,12 +443,13 @@ void main() {
   }
   if (deskA > 0.001 && u_contactStrength > 0.001) {
     float edge = u_deskEdge;
-    float along = clamp((v_uv.y - edge) / 0.22, 0.0, 1.0);
-    float body = texture(u_alpha, vec2(v_uv.x, edge - 0.012)).r;
-    body = max(body, texture(u_alpha, vec2(v_uv.x - 0.03, edge - 0.02)).r);
-    body = max(body, texture(u_alpha, vec2(v_uv.x + 0.03, edge - 0.02)).r);
-    float fall = exp(-along * 3.2);
-    deskRgb *= 1.0 - clamp(body * fall * u_contactStrength * 1.35, 0.0, 0.55);
+    float body = texture(u_alpha, vec2(v_uv.x, edge - 0.01)).r;
+    body = max(body, texture(u_alpha, vec2(v_uv.x - 0.04, edge - 0.02)).r);
+    body = max(body, texture(u_alpha, vec2(v_uv.x + 0.04, edge - 0.02)).r);
+    float alongDesk = clamp((v_uv.y - edge) / 0.12, 0.0, 1.0);
+    float contact = body * exp(-alongDesk * 4.0);
+    float ao = body * exp(-alongDesk * 1.6) * 0.45;
+    deskRgb *= 1.0 - clamp((contact + ao) * u_contactStrength, 0.0, 0.62);
   }
 
   // The outer fringe and a backlit rim take the plate, so the old room does not ride the hair.

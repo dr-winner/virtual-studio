@@ -25,6 +25,8 @@ export type SetVariant = {
   deskEdge: number;
   /** Row in the foreground image where the wood starts, y down. */
   woodTop: number;
+  /** Linear-ish sRGB of the desk wood before the key gradient. */
+  wood: [number, number, number];
 };
 
 /**
@@ -52,6 +54,7 @@ export const SETS: SetVariant[] = [
     foregroundUrl: "/sets/loft-window-desk.png",
     deskEdge: 0.86,
     woodTop: 0.811,
+    wood: [0.42, 0.24, 0.11],
   },
   {
     id: "loft-wall",
@@ -72,6 +75,7 @@ export const SETS: SetVariant[] = [
     foregroundUrl: "/sets/loft-wall-desk.png",
     deskEdge: 0.86,
     woodTop: 0.811,
+    wood: [0.4, 0.23, 0.11],
   },
   {
     id: "office-night",
@@ -92,6 +96,7 @@ export const SETS: SetVariant[] = [
     foregroundUrl: "/sets/office-night-desk.png",
     deskEdge: 0.86,
     woodTop: 0.64,
+    wood: [0.22, 0.12, 0.06],
   },
   {
     id: "white-studio",
@@ -112,6 +117,7 @@ export const SETS: SetVariant[] = [
     foregroundUrl: "/sets/white-studio-desk.png",
     deskEdge: 0.86,
     woodTop: 0.64,
+    wood: [0.48, 0.3, 0.16],
   },
 ];
 

@@ -2,6 +2,7 @@ import type { RealismFeatures } from "./features.ts";
 import { LOOK } from "./features.ts";
 import type { Placement } from "./placement.ts";
 import type { Matte } from "./segmenter.ts";
+import { deskBand, horizonY } from "./framing.ts";
 import type { SetVariant } from "./sets.ts";
 import { BLUR_FRAG, COMPOSITE_FRAG, FG_FRAG, PLATE_FRAG, REFINE_FRAG, SHADOW_FRAG, TEMPORAL_FRAG, VERT } from "./shaders.ts";
 
@@ -91,7 +92,11 @@ export class WebGL2Compositor {
   private historyValid = false;
   private hasPlate = false;
   private deskEdge = 0.86;
-  private woodTop = 0.811;
+  private deskNear = 0.91;
+  private deskFace = 0.955;
+  private horizon = 0.28;
+  private keyDir: [number, number] = [0.2, -0.6];
+  private wood: [number, number, number] = [0.42, 0.24, 0.11];
   private timer: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null = null;
   private pendingQuery: WebGLQuery | null = null;
   private timerOpen = false;
@@ -178,9 +183,14 @@ export class WebGL2Compositor {
     this.grade = grade;
   }
 
-  setDeskFrame(deskEdge: number, woodTop: number): void {
-    this.deskEdge = deskEdge;
-    this.woodTop = woodTop;
+  setDeskFrame(variant: SetVariant, deskFar: number): void {
+    const band = deskBand(deskFar);
+    this.deskEdge = deskFar;
+    this.deskNear = band.near;
+    this.deskFace = band.face;
+    this.horizon = horizonY(variant.pitchDeg, variant.fovDeg);
+    this.keyDir = variant.keyDir;
+    this.wood = variant.wood;
   }
 
   resize(width: number, height: number): void {
@@ -216,16 +226,17 @@ export class WebGL2Compositor {
     gl.uniform3f(this.plateProg.loc.u_grade ?? null, this.grade[0], this.grade[1], this.grade[2]);
     this.attrib(this.plateProg.program);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
-    if (this.hasFg && this.fgTex) {
+    if (this.deskEdge < 1) {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(this.fgProg.program);
-      this.bind(0, this.fgTex);
-      gl.uniform1i(this.fgProg.loc.u_fg ?? null, 0);
       gl.uniform3f(this.fgProg.loc.u_grade ?? null, this.grade[0], this.grade[1], this.grade[2]);
+      gl.uniform3f(this.fgProg.loc.u_wood ?? null, this.wood[0], this.wood[1], this.wood[2]);
+      gl.uniform2f(this.fgProg.loc.u_keyDir ?? null, this.keyDir[0], this.keyDir[1]);
       gl.uniform1f(this.fgProg.loc.u_deskEdge ?? null, this.deskEdge);
-      gl.uniform1f(this.fgProg.loc.u_woodTop ?? null, this.woodTop);
-      gl.uniform1f(this.fgProg.loc.u_fitDesk ?? null, 1);
+      gl.uniform1f(this.fgProg.loc.u_deskNear ?? null, this.deskNear);
+      gl.uniform1f(this.fgProg.loc.u_deskFace ?? null, this.deskFace);
+      gl.uniform1f(this.fgProg.loc.u_horizon ?? null, this.horizon);
       this.attrib(this.fgProg.program);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
       gl.disable(gl.BLEND);
@@ -346,7 +357,10 @@ export class WebGL2Compositor {
     gl.uniform1f(prog.loc.u_exposure ?? null, frame.exposure);
     gl.uniform1f(prog.loc.u_keyLift ?? null, on.rim || on.color ? frame.keyLift : 0);
     gl.uniform3f(prog.loc.u_fill ?? null, frame.fill[0], frame.fill[1], frame.fill[2]);
-    gl.uniform1f(prog.loc.u_woodTop ?? null, frame.variant.woodTop);
+    gl.uniform1f(prog.loc.u_deskNear ?? null, this.deskNear);
+    gl.uniform1f(prog.loc.u_deskFace ?? null, this.deskFace);
+    gl.uniform1f(prog.loc.u_horizon ?? null, this.horizon);
+    gl.uniform3f(prog.loc.u_wood ?? null, this.wood[0], this.wood[1], this.wood[2]);
     gl.uniform1f(prog.loc.u_armReach ?? null, frame.armReach);
     gl.uniform1f(prog.loc.u_skinMix ?? null, frame.skinMix);
     gl.uniform1f(prog.loc.u_wrapStrength ?? null, on.wrap ? LOOK.wrapStrength : 0);

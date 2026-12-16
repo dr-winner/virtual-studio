@@ -11,7 +11,7 @@ Hashes for every vendored file are in `SHA256SUMS`. `npm install` runs `scripts/
 | `public/sets/loft-window.jpg` | Window behind the desk. SHA256 `8b7c5508b64f1fc7a024584f453850d2880a8702283bdd57ceb26024a7923563` |
 | `public/sets/loft-wall.jpg` | Same seat, yawed toward the side wall. SHA256 `e4c1781ec100daecf2e0311a5446feefd1c40ec6f1ce9fe9e01c6d82d7448111` |
 
-The desk is [WoodenTable_01](https://polyhaven.com/a/WoodenTable_01) from Poly Haven, CC0, lit by the 2k `story_studio_01` HDR and rendered in Blender 4.0 Cycles (96 samples, AgX, transparent film) from the same camera as the plate. The blend and the HDR are not in the repo. The wood in the PNG starts at about 81% of the image. The compositor stretches that strip so the far edge sits at the seated chest line and the near edge fills the bottom of the frame. The person is placed behind that edge.
+The page draws the desk in the compositor: a thin top and a short front face, full frame width, with grain that converges on the plate's horizon and a gradient from that set's key light. The PNG desks below are the earlier Cycles renders of [WoodenTable_01](https://polyhaven.com/a/WoodenTable_01) from Poly Haven, CC0, lit by the 2k `story_studio_01` HDR in Blender 4.0 Cycles (96 samples, AgX, transparent film). They are not sampled at runtime. The blend and the HDR are not in the repo.
 
 | layer | SHA256 |
 | --- | --- |

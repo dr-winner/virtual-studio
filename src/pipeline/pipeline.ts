@@ -453,7 +453,7 @@ export class VirtualStudio {
 
   private pushDeskFrame(): void {
     const spec = this.deskOn ? FRAME_PRESETS[this.frameId] : NO_DESK_FRAME;
-    this.compositor?.setDeskFrame(spec.deskFar > 1 ? 1.02 : spec.deskFar, this.variant.woodTop);
+    this.compositor?.setDeskFrame(this.variant, spec.deskFar > 1 ? 1.05 : spec.deskFar);
   }
 
   private async loadPlate(variant: SetVariant): Promise<void> {

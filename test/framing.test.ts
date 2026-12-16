@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   deskBand,
   deskPlaneX,
+  deskShade,
   FRAME_PRESETS,
   hasVerticalSeam,
   horizonY,
@@ -53,6 +54,15 @@ test("close, medium, and wide keep a webcam head, shoulders, and a hidden crop",
     const bottom = screenY(bounds.y + bounds.height, placed.anchorY, placed.scale, placed.targetY);
     assert.ok(bottom >= spec.deskFar, `${spec.id} crop ${bottom}`);
   }
+});
+
+test("the procedural desk shade has no vertical seam", () => {
+  const horizon = horizonY(-11, 64);
+  const far = FRAME_PRESETS.medium.deskFar;
+  const near = deskBand(far).near;
+  const y = (far + near) / 2;
+  const columns = Array.from({ length: 64 }, (_, i) => deskShade((i + 0.5) / 64, y, horizon, far, near));
+  assert.equal(hasVerticalSeam(columns), false);
 });
 
 test("a flat shade has no seam and a pasted band does", () => {
