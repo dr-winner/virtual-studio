@@ -1,4 +1,4 @@
-import { confidenceToBytes, boundsOf, keepLargestComponent, trimForegroundProp } from "./mask.ts";
+import { confidenceToBytes, boundsOf, fillSmallHoles, keepCore, keepLargestComponent, trimForegroundProp } from "./mask.ts";
 import type { MatteTarget, PersonSegmenter, SegmenterStatus, SegmentResult } from "./segmenter.ts";
 
 const MODEL_URL = "/models/modnet.onnx";
@@ -81,6 +81,8 @@ export class ModNetSegmenter implements PersonSegmenter {
       const mask = readAlpha(output);
       if (mask.length !== w * h) return null;
       keepLargestComponent(mask, w, h);
+      fillSmallHoles(mask, w, h);
+      keepCore(mask, w, h);
       trimForegroundProp(mask, w, h);
       const matte = target.uploadConfidence(confidenceToBytes(mask), w, h);
       return {

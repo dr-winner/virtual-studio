@@ -17,6 +17,10 @@ test("a small shift is kept and a blown-out silhouette is held", () => {
   const kept = reviewSilhouette(first, close, []);
   assert.equal(kept.accept, true);
 
+  const grew = silhouetteOf(solid(80, 80, 0.62), 80, 80);
+  const tighter = reviewSilhouette(first, grew, []);
+  assert.equal(tighter.accept, false);
+
   const blob = silhouetteOf(solid(80, 80, 0.9), 80, 80);
   const held = reviewSilhouette(first, blob, []);
   assert.equal(held.accept, false);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boundsOf, handsForward, keepLargestComponent, portraitCue, shouldInvertMask, trimForegroundProp } from "../src/pipeline/mask.ts";
+import { boundsOf, fillSmallHoles, handsForward, keepCore, keepLargestComponent, portraitCue, shouldInvertMask, trimForegroundProp } from "../src/pipeline/mask.ts";
 import { deskSampleY, IDENTITY_PLACEMENT, placementFor, screenY, seatBehindDesk } from "../src/pipeline/placement.ts";
 import { SETS } from "../src/pipeline/sets.ts";
 
@@ -38,6 +38,32 @@ test("a disconnected blob is removed and the soft edge of the person stays", () 
 });
 
 const framing = { targetHeight: 0.9, targetBottom: 1, perspective: 0.04, targetEyeY: 0.4, targetHead: 0.36 };
+
+test("a hole in the torso is filled and a bridged chair is dropped", () => {
+  const w = 48;
+  const h = 48;
+  const mask = new Float32Array(w * h);
+  for (let y = 8; y < 40; y++) {
+    for (let x = 12; x < 36; x++) mask[y * w + x] = 0.95;
+  }
+  mask[20 * w + 22] = 0.05;
+  mask[20 * w + 23] = 0.05;
+  mask[21 * w + 22] = 0.05;
+  fillSmallHoles(mask, w, h);
+  assert.ok(mask[20 * w + 22]! > 0.7, `hole ${mask[20 * w + 22]}`);
+
+  const bridged = new Float32Array(w * h);
+  for (let y = 10; y < 36; y++) {
+    for (let x = 8; x < 24; x++) bridged[y * w + x] = 0.95;
+  }
+  bridged[18 * w + 24] = 0.9;
+  for (let y = 12; y < 22; y++) {
+    for (let x = 26; x < 40; x++) bridged[y * w + x] = 0.9;
+  }
+  keepCore(bridged, w, h);
+  assert.ok(bridged[20 * w + 16]! > 0.8);
+  assert.equal(bridged[16 * w + 32], 0);
+});
 
 test("camera match off is identity, on scales to the target height", () => {
   const bounds = { x: 0.2, y: 0.1, width: 0.4, height: 0.5 };

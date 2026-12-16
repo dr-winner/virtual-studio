@@ -185,6 +185,12 @@ void main() {
     return;
   }
   float prev = texture(u_hist, v_uv).r;
+  // A pixel the current matte calls background is not kept from an older frame.
+  // temporalAlpha() in temporal.ts is the same rule.
+  if (curr < 0.18 && prev > curr + 0.2) {
+    fragColor = vec4(curr, 0.0, 0.0, 1.0);
+    return;
+  }
   // The face and torso stay opaque. Temporal smoothing is for the feather.
   if (curr > 0.9 && prev > 0.82) {
     fragColor = vec4(1.0, 0.0, 0.0, 1.0);

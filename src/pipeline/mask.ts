@@ -103,6 +103,96 @@ export function keepLargestComponent(mask: Float32Array, w: number, h: number, t
   }
 }
 
+/**
+ * Fill holes a couple of pixels across. A gap that is mostly surrounded by
+ * the person becomes person; the outside of the silhouette is left alone.
+ */
+export function fillSmallHoles(mask: Float32Array, w: number, h: number, radius = 2): void {
+  const next = new Float32Array(mask.length);
+  next.set(mask);
+  const side = radius * 2 + 1;
+  const need = Math.ceil(side * side * 0.62);
+  for (let y = radius; y < h - radius; y++) {
+    for (let x = radius; x < w - radius; x++) {
+      const i = y * w + x;
+      if ((mask[i] ?? 0) >= 0.45) continue;
+      let hi = 0;
+      let sum = 0;
+      for (let dy = -radius; dy <= radius; dy++) {
+        const row = (y + dy) * w + x;
+        for (let dx = -radius; dx <= radius; dx++) {
+          const v = mask[row + dx] ?? 0;
+          if (v >= 0.45) {
+            hi++;
+            sum += v;
+          }
+        }
+      }
+      if (hi >= need) next[i] = sum / hi;
+    }
+  }
+  mask.set(next);
+}
+
+function erodeBinary(src: Uint8Array, w: number, h: number): Uint8Array {
+  const out = new Uint8Array(src.length);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      if (src[i] && src[i - 1] && src[i + 1] && src[i - w] && src[i + w]) out[i] = 1;
+    }
+  }
+  return out;
+}
+
+function dilateBinary(src: Uint8Array, w: number, h: number, radius: number): Uint8Array {
+  const out = new Uint8Array(src.length);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!src[y * w + x]) continue;
+      const y0 = Math.max(0, y - radius);
+      const y1 = Math.min(h - 1, y + radius);
+      const x0 = Math.max(0, x - radius);
+      const x1 = Math.min(w - 1, x + radius);
+      for (let yy = y0; yy <= y1; yy++) {
+        const row = yy * w;
+        for (let xx = x0; xx <= x1; xx++) out[row + xx] = 1;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Break a thin bridge (a chair fused to a shoulder), keep the largest core,
+ * and drop matte that is not part of that body. A one-pixel erosion that
+ * deletes the whole person is ignored.
+ */
+export function keepCore(mask: Float32Array, w: number, h: number): void {
+  const core = new Uint8Array(mask.length);
+  for (let i = 0; i < mask.length; i++) if ((mask[i] ?? 0) >= 0.5) core[i] = 1;
+  const eroded = erodeBinary(core, w, h);
+  let erodedCount = 0;
+  for (let i = 0; i < eroded.length; i++) erodedCount += eroded[i] ?? 0;
+  if (erodedCount < 16) return;
+  const tmp = new Float32Array(mask.length);
+  for (let i = 0; i < eroded.length; i++) if (eroded[i]) tmp[i] = 1;
+  keepLargestComponent(tmp, w, h, 0.5);
+  const kept = new Uint8Array(mask.length);
+  let keptCount = 0;
+  for (let i = 0; i < tmp.length; i++) {
+    if ((tmp[i] ?? 0) >= 0.5) {
+      kept[i] = 1;
+      keptCount++;
+    }
+  }
+  if (keptCount < 16) return;
+  const near = dilateBinary(kept, w, h, 3);
+  for (let i = 0; i < mask.length; i++) {
+    if (!near[i]) mask[i] = 0;
+  }
+}
+
 function push(
   mask: Float32Array,
   labels: Int32Array,

@@ -49,7 +49,7 @@ export function reviewSilhouette(
   if (!previous || previous.area < 12) return { accept: true, streak: [] };
   const ratio = next.area / previous.area;
   const iou = silhouetteIou(previous, next);
-  const jumped = ratio > 1.65 || ratio < 0.58 || iou < 0.22;
+  const jumped = ratio > 1.45 || ratio < 0.68 || iou < 0.38;
   if (!jumped) return { accept: true, streak: [] };
   const nextStreak = [...streak, next].slice(-3);
   const stable =
