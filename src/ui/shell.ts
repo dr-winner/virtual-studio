@@ -3,6 +3,7 @@ import { LIGHT_CHOICES, type LightChoice } from "../pipeline/light.ts";
 import { VirtualStudio, type FixtureId, type StudioStatus } from "../pipeline/pipeline.ts";
 import { SEGMENTER_CHOICES, type SegmenterChoice } from "../pipeline/segmenter.ts";
 import { SETS } from "../pipeline/sets.ts";
+import { DEVICE_REPORT_MS } from "../pipeline/device-report.ts";
 import { fileInputUrl } from "./file-input.ts";
 
 export function mount(root: Element): void {
@@ -37,10 +38,15 @@ export function mount(root: Element): void {
         <button class="primary" type="button" data-testid="start-camera">Start camera</button>
         <button type="button" data-testid="stop" hidden>Stop</button>
       </div>
-      <div class="actions" style="margin-top:8px">
+      <div class="actions">
         <button type="button" data-testid="fixture-desk">Test clip · desk</button>
         <button type="button" data-testid="fixture-call">Test clip · window</button>
       </div>
+      <div class="actions">
+        <button type="button" data-testid="device-report" disabled>Device report</button>
+        <button type="button" data-testid="device-copy" hidden>Copy report</button>
+      </div>
+      <textarea class="report-text" data-testid="device-report-text" readonly hidden></textarea>
       <p class="status" data-testid="status"></p>
       <h2>Matte</h2>
       <div class="variants" data-testid="segmenters"></div>
@@ -58,7 +64,7 @@ export function mount(root: Element): void {
         <button type="button" data-testid="save-still" disabled>Save still</button>
         <button type="button" data-testid="record" disabled>Record clip</button>
       </div>
-      <p class="fine">Stills and clips come from the composited canvas. Nothing is uploaded. Wasm, both matte models, and the plates are served from this page.</p>
+      <p class="fine">Stills, clips, and the device report stay on this page. Nothing is uploaded. Wasm, both matte models, and the plates are served from this page.</p>
     </aside>
   `;
 
@@ -75,6 +81,11 @@ export function mount(root: Element): void {
   const call = requiredButton(root, "[data-testid=fixture-call]");
   const still = requiredButton(root, "[data-testid=save-still]");
   const record = requiredButton(root, "[data-testid=record]");
+  const deviceReport = requiredButton(root, "[data-testid=device-report]");
+  const deviceCopy = requiredButton(root, "[data-testid=device-copy]");
+  const deviceText = root.querySelector("[data-testid=device-report-text]");
+  if (!(deviceText instanceof HTMLTextAreaElement)) throw new Error("Missing device report");
+  let measuring = false;
   const matteNode = root.querySelector("[data-testid=view-matte]");
   if (!(matteNode instanceof HTMLInputElement)) throw new Error("Missing matte toggle");
   const matte: HTMLInputElement = matteNode;
@@ -162,6 +173,54 @@ export function mount(root: Element): void {
       if (blob) download(blob, `virtual-studio-${stamp()}.png`);
     });
   });
+  deviceReport.addEventListener("click", () => {
+    if (measuring) return;
+    measuring = true;
+    deviceReport.disabled = true;
+    deviceCopy.hidden = true;
+    const started = performance.now();
+    deviceReport.textContent = "Measuring… 20s";
+    const timer = window.setInterval(() => {
+      const left = Math.max(0, DEVICE_REPORT_MS - (performance.now() - started));
+      deviceReport.textContent = `Measuring… ${Math.ceil(left / 1000)}s`;
+    }, 200);
+    void studio.measureDevice(navigator.userAgent).then(
+      (text) => {
+        window.clearInterval(timer);
+        measuring = false;
+        deviceReport.textContent = "Device report";
+        deviceText.value = text;
+        deviceText.hidden = false;
+        deviceCopy.hidden = false;
+        deviceCopy.textContent = "Copy report";
+      },
+      (error: unknown) => {
+        window.clearInterval(timer);
+        measuring = false;
+        deviceReport.textContent = "Device report";
+        status.textContent = error instanceof Error ? error.message : "The device report did not finish.";
+      },
+    );
+  });
+  deviceCopy.addEventListener("click", () => {
+    const text = deviceText.value;
+    const select = () => {
+      deviceText.hidden = false;
+      deviceText.focus();
+      deviceText.select();
+      deviceCopy.textContent = "Select the text and copy";
+    };
+    if (!navigator.clipboard?.writeText) {
+      select();
+      return;
+    }
+    void navigator.clipboard.writeText(text).then(
+      () => {
+        deviceCopy.textContent = "Copied";
+      },
+      () => select(),
+    );
+  });
   record.addEventListener("click", () => {
     if (record.dataset.recording === "1") {
       void studio.stopRecording().then((blob) => {
@@ -176,7 +235,8 @@ export function mount(root: Element): void {
   void studio.preload();
 
   function paint(next: StudioStatus): void {
-    const live = next.mode === "live" || next.mode === "frozen";
+    const settled = next.mode === "live" || next.mode === "frozen";
+    const live = settled || next.indicator === "camera" || next.indicator === "test" || next.indicator === "recording";
     tally.dataset.state = next.mode === "frozen" && next.indicator !== "recording" ? "hold" : next.indicator;
     if (tallyText) tallyText.textContent = tallyLabel(next);
     gate.hidden = live;
@@ -187,8 +247,12 @@ export function mount(root: Element): void {
     start.disabled = live;
     desk.disabled = live;
     call.disabled = live;
-    still.disabled = !live;
-    record.disabled = !live && !next.recording;
+    still.disabled = !settled;
+    record.disabled = !settled && !next.recording;
+    if (!measuring) {
+      deviceReport.disabled = !settled;
+      deviceReport.textContent = "Device report";
+    }
     record.dataset.recording = next.recording ? "1" : "0";
     record.textContent = next.recording ? "Stop clip" : "Record clip";
     status.textContent =

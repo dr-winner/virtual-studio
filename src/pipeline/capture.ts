@@ -25,6 +25,7 @@ export class CaptureSession {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
+          facingMode: { ideal: "user" },
           width: { ideal: 1280 },
           height: { ideal: 720 },
           frameRate: { ideal: 30 },

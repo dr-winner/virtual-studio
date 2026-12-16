@@ -1,5 +1,6 @@
 import { analyzePerson, analyzePlate, clampNoise, defocusFor } from "./analyze.ts";
 import { CaptureSession } from "./capture.ts";
+import { DEVICE_REPORT_MS, formatDeviceReport, type DeviceReportInput } from "./device-report.ts";
 import { displayFor, initialFailState, noteDrop, noteFailure, noteGood, noteStart, noteUserStop, type FailState, type Mode } from "./fail-closed.ts";
 import { LOOK, defaultFeatures, type RealismFeatures } from "./features.ts";
 import { labTransfer, lerpLab, type Lab, type LabStats } from "./lab.ts";
@@ -110,6 +111,25 @@ export class VirtualStudio {
   private resetHistory = true;
   private historyGen = 0;
   private recordTimer = 0;
+  /** How the active MODNet session was loaded. MediaPipe ignores this. */
+  private segmenterRuntime: DeviceReportInput["runtime"] = "mediapipe";
+  private report: {
+    started: number;
+    timer: number;
+    userAgent: string;
+    frameMs: number[];
+    segmentMs: number[];
+    compositeMs: number[];
+    compositeGpu: number;
+    compositeCpu: number;
+    events: string[];
+    primed: boolean;
+    inputW: number;
+    inputH: number;
+    mode: Mode;
+    degraded: boolean;
+    resolve: (text: string) => void;
+  } | null = null;
   private readyPromise: Promise<void> | null = null;
   private readonly listeners = new Set<(status: StudioStatus) => void>();
 
@@ -136,6 +156,8 @@ export class VirtualStudio {
     this.emit();
     try {
       await this.engageChoice(choice);
+      const label = choice === "modnet" ? "MODNet" : choice === "mediapipe-selfie" ? "MediaPipe" : "Auto";
+      this.markReport(`segmenter set to ${label}`);
       this.message = this.notice;
     } catch (error) {
       this.segmenter = previous;
@@ -208,6 +230,39 @@ export class VirtualStudio {
     }, "Preparing the set…");
   }
 
+  /**
+   * Watch the running input for about 20 seconds and return a plain-text report.
+   * The text stays in the page. This method does not fetch or upload.
+   */
+  measureDevice(userAgent: string, durationMs = DEVICE_REPORT_MS): Promise<string> {
+    if (this.report) return Promise.reject(new Error("A device report is already running."));
+    if (!this.running || (this.fail.mode !== "live" && this.fail.mode !== "frozen")) {
+      return Promise.reject(new Error("Start the camera or a test clip, then run the device report."));
+    }
+    return new Promise((resolve) => {
+      this.report = {
+        started: performance.now(),
+        timer: window.setTimeout(() => this.finishReport(), durationMs),
+        userAgent,
+        frameMs: [],
+        segmentMs: [],
+        compositeMs: [],
+        compositeGpu: 0,
+        compositeCpu: 0,
+        events: [
+          ...(this.autoFellBack ? ["0.0s Auto had already left MODNet for MediaPipe"] : []),
+          ...(this.segmenter?.getStatus().degraded ? ["0.0s MediaPipe was already on the CPU delegate"] : []),
+        ],
+        primed: false,
+        inputW: 0,
+        inputH: 0,
+        mode: this.fail.mode,
+        degraded: this.segmenter?.getStatus().degraded ?? false,
+        resolve,
+      };
+    });
+  }
+
   stop(): void {
     this.session++;
     this.running = false;
@@ -217,6 +272,7 @@ export class VirtualStudio {
     this.capture.close();
     this.fail = noteUserStop();
     this.message = "Camera off. Nothing was uploaded.";
+    this.finishReport();
     this.compositor?.drawPlate();
     this.emit();
   }
@@ -244,6 +300,7 @@ export class VirtualStudio {
     this.session++;
     this.running = false;
     if (this.raf) cancelAnimationFrame(this.raf);
+    this.finishReport();
     this.capture.close();
     for (const segmenter of this.segmenters.values()) segmenter.dispose();
     this.segmenters.clear();
@@ -314,6 +371,7 @@ export class VirtualStudio {
   private async engage(name: SegmenterId, webgpu = false): Promise<void> {
     const next = await this.loadSegmenter(name, webgpu);
     this.segmenter = next;
+    this.segmenterRuntime = name === "modnet" ? (webgpu ? "webgpu" : "wasm") : "mediapipe";
     this.resetHistory = true;
     this.historyGen++;
     this.lastCue = null;
@@ -425,7 +483,8 @@ export class VirtualStudio {
       return;
     }
     this.lastBitmapAt = now;
-    const dt = Math.min(0.25, Math.max(1 / 120, (now - this.lastTick) / 1000));
+    const rawMs = Math.max(0, now - this.lastTick);
+    const dt = Math.min(0.25, Math.max(1 / 120, rawMs / 1000));
     this.lastTick = now;
     this.segmentTick++;
     const shouldSegment = this.segmentTick % settings.segmentEvery === 0;
@@ -482,6 +541,8 @@ export class VirtualStudio {
         return;
       }
     }
+    const inputW = bitmap.width;
+    const inputH = bitmap.height;
     const framed = this.features.camera;
     const hands = this.armReach > 0.5 && framed;
     let target = placementFor(framed ? this.lastCue : null, this.lastBounds, this.variant, framed);
@@ -536,6 +597,7 @@ export class VirtualStudio {
     if (this.frameTimes.length > 24) this.frameTimes.shift();
     const next = stepQuality(this.quality, this.frameTimes, now);
     if (next.level !== this.quality.level) {
+      this.markReport(`quality ${this.quality.level} -> ${next.level}`);
       this.quality = next;
       this.resetHistory = true;
       const resized = qualitySettings(next.level);
@@ -554,7 +616,9 @@ export class VirtualStudio {
       await this.engage("mediapipe-selfie");
       this.autoFellBack = true;
       this.notice = "MODNet frame time was too high, so the matte fell back to MediaPipe.";
+      this.markReport("Auto left MODNet for MediaPipe");
     }
+    this.noteReportFrame(rawMs, shouldSegment, inferenceMs, timing.gpuMs !== null, inputW, inputH);
     this.fpsFrames++;
     if (now - this.fpsWindow > 500) {
       this.fps = (this.fpsFrames * 1000) / (now - this.fpsWindow);
@@ -602,6 +666,7 @@ export class VirtualStudio {
   private afterDrop(): void {
     const display = displayFor(this.fail.mode);
     if (display === "plate") this.compositor?.drawPlate();
+    this.noteReportMode();
     if (this.fail.mode === "off") {
       this.running = false;
       this.capture.close();
@@ -610,6 +675,88 @@ export class VirtualStudio {
       this.message = "Holding the last good frame.";
     }
     this.emit();
+  }
+
+  private noteReportFrame(
+    rawMs: number,
+    segmented: boolean,
+    segmentMs: number,
+    compositeGpu: boolean,
+    inputW: number,
+    inputH: number,
+  ): void {
+    const report = this.report;
+    if (!report) return;
+    report.inputW = inputW;
+    report.inputH = inputH;
+    const degraded = this.segmenter?.getStatus().degraded ?? false;
+    if (report.degraded !== degraded) {
+      report.degraded = degraded;
+      this.markReport(degraded ? "MediaPipe moved to the CPU delegate" : "MediaPipe moved to the GPU delegate");
+    }
+    this.noteReportMode();
+    if (!report.primed) {
+      report.primed = true;
+      return;
+    }
+    if (rawMs > 0) report.frameMs.push(rawMs);
+    if (segmented) report.segmentMs.push(segmentMs);
+    report.compositeMs.push(this.lastCompositeMs);
+    if (compositeGpu) report.compositeGpu += 1;
+    else report.compositeCpu += 1;
+  }
+
+  private noteReportMode(): void {
+    const report = this.report;
+    if (!report || report.mode === this.fail.mode) return;
+    report.mode = this.fail.mode;
+    if (this.fail.mode === "frozen") this.markReport("held the last good frame");
+    if (this.fail.mode === "off") this.markReport("matte stopped and the input was turned off");
+  }
+
+  private markReport(event: string): void {
+    const report = this.report;
+    if (!report) return;
+    const sec = ((performance.now() - report.started) / 1000).toFixed(1);
+    const line = `${sec}s ${event}`;
+    if (report.events[report.events.length - 1] === line) return;
+    report.events.push(line);
+  }
+
+  private finishReport(): void {
+    const report = this.report;
+    if (!report) return;
+    this.report = null;
+    window.clearTimeout(report.timer);
+    const elapsed = (performance.now() - report.started) / 1000;
+    const choice = this.segmenterChoice;
+    void webGpuAvailable().then((webgpu) => {
+      const text = formatDeviceReport({
+        userAgent: report.userAgent,
+        webgpu,
+        choice: choice === "auto" || choice === "modnet" || choice === "mediapipe-selfie" ? choice : "auto",
+        segmenterId: this.segmenter?.id ?? "",
+        runtime: this.segmenterRuntime,
+        degraded: this.segmenter?.getStatus().degraded ?? false,
+        fellBack: this.autoFellBack,
+        outputWidth: this.canvas.width,
+        outputHeight: this.canvas.height,
+        cssWidth: this.canvas.clientWidth,
+        cssHeight: this.canvas.clientHeight,
+        devicePixelRatio: window.devicePixelRatio || 1,
+        inputWidth: report.inputW,
+        inputHeight: report.inputH,
+        quality: this.quality.level,
+        durationSec: elapsed,
+        frameMs: report.frameMs,
+        segmentMs: report.segmentMs,
+        compositeMs: report.compositeMs,
+        compositeGpu: report.compositeGpu,
+        compositeCpu: report.compositeCpu,
+        events: report.events,
+      });
+      report.resolve(text);
+    });
   }
 
   private async finishRecording(): Promise<Blob | null> {
