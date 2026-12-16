@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { boundsOf, handsForward, keepLargestComponent, portraitCue, shouldInvertMask, trimForegroundProp } from "../src/pipeline/mask.ts";
-import { IDENTITY_PLACEMENT, placementFor } from "../src/pipeline/placement.ts";
+import { deskSampleY, IDENTITY_PLACEMENT, placementFor, screenY, seatBehindDesk } from "../src/pipeline/placement.ts";
+import { SETS } from "../src/pipeline/sets.ts";
 
 test("bounds and invert follow a centered person", () => {
   const w = 20;
@@ -94,6 +95,39 @@ test("a narrow object under the arms is cut out of the matte", () => {
   trimForegroundProp(mask, w, h);
   assert.equal(mask[40 * w + 40], 1);
   assert.equal(mask[100 * w + 40], 0);
+});
+
+const loft = SETS[0]!;
+
+test("the desk edge hides the crop and the head stays a plausible size", () => {
+  assert.ok(loft.deskEdge > 0.55 && loft.deskEdge < 0.72, `desk ${loft.deskEdge}`);
+  assert.ok(loft.targetHead >= 0.12 && loft.targetHead <= 0.22);
+  const cue = { eyeX: 0.48, eyeY: 0.33, head: 0.42 };
+  const bounds = { x: 0.2, y: 0.08, width: 0.55, height: 0.9 };
+  const placed = seatBehindDesk(cue, bounds, loft, true);
+  const bottom = bounds.y + bounds.height;
+  const screenBottom = screenY(bottom, placed.anchorY, placed.scale, placed.targetY);
+  assert.ok(screenBottom >= loft.deskEdge, `crop ends at ${screenBottom}, desk ${loft.deskEdge}`);
+  const head = cue.head * placed.scale;
+  assert.ok(head >= 0.12 && head <= 0.36, `head ${head}`);
+  assert.equal(deskSampleY(loft.deskEdge - 0.01, loft.deskEdge, loft.woodTop), null);
+  const atEdge = deskSampleY(loft.deskEdge, loft.deskEdge, loft.woodTop);
+  assert.ok(atEdge !== null && Math.abs(atEdge - loft.woodTop) < 1e-6);
+  assert.equal(deskSampleY(1, loft.deskEdge, loft.woodTop), 1);
+});
+
+test("a short crop is scaled until its edge is below the desk", () => {
+  const cue = { eyeX: 0.5, eyeY: 0.3, head: 0.22 };
+  const bounds = { x: 0.3, y: 0.12, width: 0.4, height: 0.28 };
+  const placed = seatBehindDesk(cue, bounds, loft, true);
+  const bottom = bounds.y + bounds.height;
+  const screenBottom = screenY(bottom, placed.anchorY, placed.scale, placed.targetY);
+  assert.ok(screenBottom >= loft.deskEdge - 1e-6, `short crop ends at ${screenBottom}`);
+});
+
+test("camera match off does not move the seat", () => {
+  const off = seatBehindDesk({ eyeX: 0.5, eyeY: 0.3, head: 0.2 }, { x: 0.2, y: 0.1, width: 0.4, height: 0.8 }, loft, false);
+  assert.deepEqual(off, IDENTITY_PLACEMENT);
 });
 
 test("a torso that runs off the frame does not count as hands on the desk", () => {

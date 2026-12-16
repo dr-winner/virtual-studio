@@ -30,10 +30,77 @@ export type PlacementTarget = {
   perspective: number;
 };
 
+/** Screen row of a source row after the camera-match scale. Y grows downward. */
+export function screenY(sourceY: number, anchorY: number, scale: number, targetY: number): number {
+  return (sourceY - anchorY) * scale + targetY;
+}
+
 /**
- * Put the eyes on the plate's eye line and size the head to the set.
- * Without a head cue, fall back to fitting the whole matte, desk included.
+ * Where the desk texture is sampled for a screen row.
+ * The wood runs from `woodTop` to the bottom of the foreground image, and is
+ * stretched so that edge sits on `deskEdge` and the near side sits on the frame.
+ * Rows above the desk sample nothing.
  */
+export function deskSampleY(screenY: number, deskEdge: number, woodTop: number): number | null {
+  if (screenY < deskEdge) return null;
+  const span = Math.max(1 - deskEdge, 0.001);
+  const t = Math.min(1, Math.max(0, (screenY - deskEdge) / span));
+  return woodTop + (1 - woodTop) * t;
+}
+
+const HEAD_MIN = 0.12;
+const HEAD_MAX = 0.22;
+
+/**
+ * Sit the person behind the desk. Head scale stays in a plausible band when it
+ * can, and the crop's bottom edge is pushed to or below the desk line so a
+ * hard cut is never left in the room.
+ */
+export function seatBehindDesk(
+  cue: PortraitCue | null,
+  bounds: Bounds | null,
+  target: PlacementTarget & { deskEdge: number },
+  enabled: boolean,
+): Placement {
+  if (!enabled) return { ...IDENTITY_PLACEMENT };
+  const hideY = Math.min(0.992, target.deskEdge + 0.025);
+  if (cue && cue.head > 0.04 && bounds && bounds.height > 0.05) {
+    const sourceBottom = Math.min(0.999, bounds.y + bounds.height);
+    const span = sourceBottom - cue.eyeY;
+    let scale = target.targetHead / cue.head;
+    scale = clamp(scale, HEAD_MIN / cue.head, HEAD_MAX / cue.head);
+    let targetY = target.targetEyeY;
+    if (span > 0.03) {
+      let bottom = screenY(sourceBottom, cue.eyeY, scale, targetY);
+      if (bottom < hideY) {
+        const lowestEyes = Math.min(target.deskEdge - 0.12, 0.5);
+        const drop = Math.min(hideY - bottom, Math.max(0, lowestEyes - targetY));
+        targetY += drop;
+        bottom = screenY(sourceBottom, cue.eyeY, scale, targetY);
+      }
+      if (bottom < hideY) scale = (hideY - targetY) / span;
+    }
+    return {
+      scale: clamp(scale, 0.28, 3),
+      anchorX: cue.eyeX,
+      anchorY: cue.eyeY,
+      targetX: 0.5,
+      targetY,
+      perspective: target.perspective,
+    };
+  }
+  if (!bounds || bounds.height < 0.05) return { ...IDENTITY_PLACEMENT };
+  const sourceBottom = Math.min(0.999, bounds.y + bounds.height);
+  return {
+    scale: clamp(target.targetHeight / bounds.height, 0.45, 1.6),
+    anchorX: bounds.x + bounds.width / 2,
+    anchorY: sourceBottom,
+    targetX: 0.5,
+    targetY: Math.max(hideY, Math.min(0.995, target.targetBottom)),
+    perspective: target.perspective,
+  };
+}
+
 export function placementFor(
   cue: PortraitCue | null,
   bounds: Bounds | null,

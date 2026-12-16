@@ -34,6 +34,9 @@ export const FG_FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D u_fg;
 uniform vec3 u_grade;
+uniform float u_deskEdge;
+uniform float u_woodTop;
+uniform float u_fitDesk;
 in vec2 v_uv;
 out vec4 fragColor;
 vec3 srgbToLinear(vec3 c) {
@@ -47,7 +50,17 @@ vec3 linearToSrgb(vec3 c) {
   return mix(lo, hi, step(vec3(0.0031308), c));
 }
 void main() {
-  vec4 desk = texture(u_fg, v_uv);
+  vec2 uv = v_uv;
+  if (u_fitDesk > 0.5) {
+    if (v_uv.y < u_deskEdge) {
+      fragColor = vec4(0.0);
+      return;
+    }
+    float span = max(1.0 - u_deskEdge, 0.001);
+    float t = clamp((v_uv.y - u_deskEdge) / span, 0.0, 1.0);
+    uv = vec2(v_uv.x, mix(u_woodTop, 1.0, t));
+  }
+  vec4 desk = texture(u_fg, uv);
   vec3 lin = srgbToLinear(desk.rgb) * u_grade;
   fragColor = vec4(linearToSrgb(clamp(lin, 0.0, 1.0)), desk.a);
 }
@@ -241,7 +254,7 @@ uniform float u_matteView;
 uniform float u_time;
 uniform float u_furniture;
 uniform float u_deskEdge;
-uniform float u_deskDrop;
+uniform float u_woodTop;
 uniform float u_armReach;
 uniform vec3 u_grade;
 uniform vec3 u_fill;
@@ -361,14 +374,27 @@ void main() {
   vec3 plateBlur = srgbToLinear(texture(u_plateBlur, v_uv).rgb) * u_grade;
   vec3 bg = mix(plate, plateBlur, clamp(u_defocus, 0.0, 1.0));
 
-  if (u_shadowStrength > 0.001) {
+  // Desk sample matches deskSampleY: woodTop..1 stretched across deskEdge..1.
+  float deskSpan = max(1.0 - u_deskEdge, 0.001);
+  float deskT = clamp((v_uv.y - u_deskEdge) / deskSpan, 0.0, 1.0);
+  float deskTexY = mix(u_woodTop, 1.0, deskT);
+  float onDeskRow = step(u_deskEdge, v_uv.y);
+  vec4 desk = texture(u_fg, vec2(v_uv.x, deskTexY));
+  float deskA = (u_furniture > 0.5 && onDeskRow > 0.5) ? desk.a : 0.0;
+  vec3 deskRgb = srgbToLinear(desk.rgb) * u_grade;
+
+  if (u_shadowStrength > 0.001 && deskA < 0.04) {
     float sh = texture(u_shadow, v_uv).r * u_shadowStrength;
-    // Sample the matte above this pixel so the darkening falls on the floor, not the sky.
-    float neigh = texture(u_alpha, v_uv + vec2(-u_texel.x * 3.0, -u_texel.y * 4.0)).r;
-    neigh = max(neigh, texture(u_alpha, v_uv + vec2(u_texel.x * 3.0, -u_texel.y * 4.0)).r);
-    neigh = max(neigh, texture(u_alpha, v_uv + vec2(0.0, -u_texel.y * 6.0)).r);
-    float contact = clamp(neigh - a, 0.0, 1.0) * u_contactStrength;
-    bg *= 1.0 - clamp(sh + contact, 0.0, 0.72) * (1.0 - smoothstep(0.2, 0.85, a));
+    bg *= 1.0 - clamp(sh, 0.0, 0.72) * (1.0 - smoothstep(0.2, 0.85, a));
+  }
+  if (deskA > 0.001 && u_contactStrength > 0.001) {
+    float edge = u_deskEdge;
+    float along = clamp((v_uv.y - edge) / 0.22, 0.0, 1.0);
+    float body = texture(u_alpha, vec2(v_uv.x, edge - 0.012)).r;
+    body = max(body, texture(u_alpha, vec2(v_uv.x - 0.03, edge - 0.02)).r);
+    body = max(body, texture(u_alpha, vec2(v_uv.x + 0.03, edge - 0.02)).r);
+    float fall = exp(-along * 3.2);
+    deskRgb *= 1.0 - clamp(body * fall * u_contactStrength * 1.35, 0.0, 0.55);
   }
 
   // The outer fringe and a backlit rim take the plate, so the old room does not ride the hair.
@@ -417,20 +443,6 @@ void main() {
     float bgY = dot(bg, vec3(0.2126, 0.7152, 0.0722));
     float notHot = 1.0 - smoothstep(0.02, 0.14, fgY - bgY);
     fg += srgbToLinear(u_rimColor) * rim * facing * u_rimStrength * smoothstep(0.28, 0.62, a) * notHot;
-  }
-
-  float texY = v_uv.y - u_deskDrop;
-  vec4 desk = texture(u_fg, vec2(v_uv.x, clamp(texY, 0.0, 1.0)));
-  float deskA = (u_furniture > 0.5 && texY >= 0.0 && texY <= 1.0) ? desk.a : 0.0;
-  vec3 deskRgb = srgbToLinear(desk.rgb) * u_grade;
-  if (deskA > 0.001 && u_contactStrength > 0.001) {
-    float edge = u_deskEdge;
-    float arm = texture(u_alpha, vec2(v_uv.x, edge - 0.008)).r;
-    arm = max(arm, texture(u_alpha, vec2(v_uv.x - 0.015, edge - 0.008)).r);
-    arm = max(arm, texture(u_alpha, vec2(v_uv.x + 0.015, edge - 0.008)).r);
-    float fall = exp(-max(v_uv.y - edge, 0.0) * 28.0);
-    float onDesk = smoothstep(edge - 0.004, edge + 0.004, v_uv.y);
-    deskRgb *= 1.0 - clamp(arm * fall * onDesk * u_contactStrength * 1.6, 0.0, 0.42);
   }
 
   vec3 outLin = fg * a + bg * (1.0 - a);

@@ -90,6 +90,8 @@ export class WebGL2Compositor {
   private drawH = 0;
   private historyValid = false;
   private hasPlate = false;
+  private deskEdge = 0.64;
+  private woodTop = 0.811;
   private timer: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null = null;
   private pendingQuery: WebGLQuery | null = null;
   private timerOpen = false;
@@ -176,6 +178,11 @@ export class WebGL2Compositor {
     this.grade = grade;
   }
 
+  setDeskFrame(deskEdge: number, woodTop: number): void {
+    this.deskEdge = deskEdge;
+    this.woodTop = woodTop;
+  }
+
   resize(width: number, height: number): void {
     if (width < 2 || height < 2) return;
     if (width === this.drawW && height === this.drawH && this.refined) return;
@@ -216,6 +223,9 @@ export class WebGL2Compositor {
       this.bind(0, this.fgTex);
       gl.uniform1i(this.fgProg.loc.u_fg ?? null, 0);
       gl.uniform3f(this.fgProg.loc.u_grade ?? null, this.grade[0], this.grade[1], this.grade[2]);
+      gl.uniform1f(this.fgProg.loc.u_deskEdge ?? null, this.deskEdge);
+      gl.uniform1f(this.fgProg.loc.u_woodTop ?? null, this.woodTop);
+      gl.uniform1f(this.fgProg.loc.u_fitDesk ?? null, 1);
       this.attrib(this.fgProg.program);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
       gl.disable(gl.BLEND);
@@ -336,7 +346,7 @@ export class WebGL2Compositor {
     gl.uniform1f(prog.loc.u_exposure ?? null, frame.exposure);
     gl.uniform1f(prog.loc.u_keyLift ?? null, on.rim || on.color ? frame.keyLift : 0);
     gl.uniform3f(prog.loc.u_fill ?? null, frame.fill[0], frame.fill[1], frame.fill[2]);
-    gl.uniform1f(prog.loc.u_deskDrop ?? null, frame.deskEdge - 0.812);
+    gl.uniform1f(prog.loc.u_woodTop ?? null, frame.variant.woodTop);
     gl.uniform1f(prog.loc.u_armReach ?? null, frame.armReach);
     gl.uniform1f(prog.loc.u_skinMix ?? null, frame.skinMix);
     gl.uniform1f(prog.loc.u_wrapStrength ?? null, on.wrap ? LOOK.wrapStrength : 0);

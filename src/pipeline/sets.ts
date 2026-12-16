@@ -19,8 +19,10 @@ export type SetVariant = {
   fovDeg: number;
   /** Opaque furniture drawn in front of the person. */
   foregroundUrl: string;
-  /** Far edge of that furniture when the camera scale is off, y down. */
+  /** Far edge of the desk in the frame, y down. The torso is hidden below this. */
   deskEdge: number;
+  /** Row in the foreground image where the wood starts, y down. */
+  woodTop: number;
 };
 
 /**
@@ -40,12 +42,13 @@ export const SETS: SetVariant[] = [
     squash: 0.22,
     targetHeight: 0.86,
     targetBottom: 0.98,
-    targetEyeY: 0.3,
-    targetHead: 0.28,
+    targetEyeY: 0.34,
+    targetHead: 0.17,
     perspective: 0.04,
     fovDeg: 64,
     foregroundUrl: "/sets/loft-window-desk.png",
-    deskEdge: 0.9,
+    deskEdge: 0.64,
+    woodTop: 0.811,
   },
   {
     id: "loft-wall",
@@ -58,12 +61,13 @@ export const SETS: SetVariant[] = [
     squash: 0.22,
     targetHeight: 0.86,
     targetBottom: 0.98,
-    targetEyeY: 0.3,
-    targetHead: 0.28,
+    targetEyeY: 0.34,
+    targetHead: 0.17,
     perspective: 0.038,
     fovDeg: 64,
     foregroundUrl: "/sets/loft-wall-desk.png",
-    deskEdge: 0.9,
+    deskEdge: 0.64,
+    woodTop: 0.811,
   },
 ];
 
