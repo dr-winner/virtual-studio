@@ -1,5 +1,12 @@
 const D65 = [0.95047, 1, 1.08883] as const;
-const MEAN_CLAMP = [18, 8, 8] as const;
+const MEAN_CLAMP = [12, 6, 8] as const;
+
+/** Mix toward the plate. Tunable, and never past a half. */
+export const TRANSFER_STRENGTH_MAX = 0.45;
+/** Skin chroma after the guard, as a fraction of the original chroma. */
+export const SKIN_CHROMA_MIN_RATIO = 0.72;
+/** Largest hue change the guard allows on a skin pixel, in radians. */
+export const SKIN_HUE_MAX_DRIFT = 0.4;
 
 export type Lab = [number, number, number];
 
@@ -91,4 +98,75 @@ export const IDENTITY_TRANSFER = {
 
 export function lerpLab(a: Lab, b: Lab, t: number): Lab {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+
+export function clampTransferStrength(strength: number): number {
+  return clamp(strength, 0, TRANSFER_STRENGTH_MAX);
+}
+
+export function skinChroma(lab: Lab): number {
+  return Math.hypot(lab[1], lab[2]);
+}
+
+export function skinHue(lab: Lab): number {
+  return Math.atan2(lab[2], lab[1]);
+}
+
+export function isSkinLab(lab: Lab): boolean {
+  return lab[0] > 22 && lab[0] < 88 && lab[1] > 4 && lab[2] > 6;
+}
+
+/** How far `after` moved from a skin sample. Hue is wrapped to −π..π. */
+export function skinDrift(before: Lab, after: Lab): { chromaRatio: number; hueDrift: number } {
+  const c0 = Math.max(skinChroma(before), 1e-3);
+  const delta = skinHue(after) - skinHue(before);
+  const hueDrift = Math.atan2(Math.sin(delta), Math.cos(delta));
+  return { chromaRatio: skinChroma(after) / c0, hueDrift };
+}
+
+/**
+ * Keep a skin pixel's lightness and chroma, and refuse a blue or grey face.
+ * The composite shader uses the same floors.
+ */
+export function guardSkin(before: Lab, after: Lab): Lab {
+  if (!isSkinLab(before)) return after;
+  const out: Lab = [
+    clamp(after[0], before[0] - 8, before[0] + 10),
+    after[1],
+    after[2],
+  ];
+  const c0 = skinChroma(before);
+  const c1 = skinChroma(out);
+  if (c0 > 1 && c1 < c0 * SKIN_CHROMA_MIN_RATIO) {
+    const scale = (c0 * SKIN_CHROMA_MIN_RATIO) / Math.max(c1, 1e-3);
+    out[1] *= scale;
+    out[2] *= scale;
+  }
+  if (before[2] > 6) out[2] = Math.max(out[2], 4);
+  if (before[1] > 4) out[1] = Math.max(out[1], 2);
+  const drift = skinDrift(before, out).hueDrift;
+  if (Math.abs(drift) > SKIN_HUE_MAX_DRIFT && c0 > 1) {
+    const keep = SKIN_HUE_MAX_DRIFT / Math.abs(drift);
+    out[1] = before[1] + (out[1] - before[1]) * keep;
+    out[2] = before[2] + (out[2] - before[2]) * keep;
+    if (before[2] > 6) out[2] = Math.max(out[2], 4);
+    if (before[1] > 4) out[1] = Math.max(out[1], 2);
+  }
+  return out;
+}
+
+/** Partial Reinhard move, then the skin guard. Strength is clamped to TRANSFER_STRENGTH_MAX. */
+export function applyLab(lab: Lab, transfer: { scale: Lab; shift: Lab }, strength: number): Lab {
+  const s = clampTransferStrength(strength);
+  const moved: Lab = [
+    lab[0] * transfer.scale[0] + transfer.shift[0],
+    lab[1] * transfer.scale[1] + transfer.shift[1],
+    lab[2] * transfer.scale[2] + transfer.shift[2],
+  ];
+  const mixed: Lab = [
+    lab[0] + (moved[0] - lab[0]) * s,
+    lab[1] + (moved[1] - lab[1]) * s,
+    lab[2] + (moved[2] - lab[2]) * s,
+  ];
+  return isSkinLab(lab) ? guardSkin(lab, mixed) : mixed;
 }

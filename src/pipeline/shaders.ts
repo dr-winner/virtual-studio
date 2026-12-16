@@ -363,9 +363,21 @@ void main() {
   cam *= max(u_exposure, 0.0);
   if (u_colorStrength > 0.001) {
     vec3 lab = xyzToLab(rgbToXyz(max(cam, vec3(0.0))));
+    vec3 original = lab;
     vec3 transferred = lab * u_labScale + u_labShift;
-    float s = u_colorStrength * mix(1.0, clamp(u_skinMix, 0.0, 1.0), skinMask(lab));
+    // TRANSFER_STRENGTH_MAX in lab.ts. Skin floors match guardSkin.
+    float strength = min(u_colorStrength, 0.45);
+    float s = strength * mix(1.0, clamp(u_skinMix, 0.0, 1.0), skinMask(lab));
     lab = mix(lab, transferred, s);
+    float skin = skinMask(original);
+    if (skin > 0.35) {
+      lab.x = clamp(lab.x, original.x - 8.0, original.x + 10.0);
+      float c0 = length(original.yz);
+      float c1 = length(lab.yz);
+      if (c0 > 1.0 && c1 < c0 * 0.72) lab.yz *= (c0 * 0.72) / max(c1, 1e-3);
+      if (original.z > 6.0) lab.z = max(lab.z, 4.0);
+      if (original.y > 4.0) lab.y = max(lab.y, 2.0);
+    }
     lab.x = clamp(lab.x, 0.0, 100.0);
     cam = max(xyzToRgb(labToXyz(lab)), vec3(0.0));
   }
@@ -429,7 +441,7 @@ void main() {
   if (u_keyLift > 0.001) {
     // A flat daylight tint. Adding the plate here stamps the mullions onto the face.
     float fillY = max(dot(u_fill, vec3(0.2126, 0.7152, 0.0722)), 0.04);
-    vec3 tint = clamp(u_fill / fillY, vec3(0.62), vec3(1.45));
+    vec3 tint = clamp(u_fill / fillY, vec3(0.9), vec3(1.12));
     float amt = clamp(u_keyLift, 0.0, 0.8) * smoothstep(0.78, 0.96, a);
     fg *= mix(vec3(1.0), tint, amt);
   }

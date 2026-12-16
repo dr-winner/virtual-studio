@@ -1,4 +1,4 @@
-import { rgb8ToLab, type Lab, type LabStats } from "./lab.ts";
+import { clampTransferStrength, rgb8ToLab, type Lab, type LabStats } from "./lab.ts";
 
 export type LightId = "day" | "warm" | "evening";
 
@@ -7,8 +7,8 @@ export type LightChoice = "auto" | LightId;
 /** Linear multipliers on the plate and the desk, so both stay in the same light. */
 export const LIGHTS: Record<LightId, { label: string; grade: [number, number, number] }> = {
   day: { label: "Day", grade: [1, 1, 1] },
-  warm: { label: "Warm", grade: [1.04, 0.94, 0.78] },
-  evening: { label: "Evening", grade: [0.62, 0.48, 0.32] },
+  warm: { label: "Warm", grade: [1.03, 0.985, 0.94] },
+  evening: { label: "Evening", grade: [0.88, 0.8, 0.72] },
 };
 
 export const LIGHT_CHOICES: { id: LightChoice; label: string }[] = [
@@ -43,8 +43,9 @@ export type LightPick = {
   meanClamp: [number, number, number];
 };
 
-const DAY_STRENGTH = 0.52;
-const DAY_SKIN = 0.35;
+const DAY_STRENGTH = clampTransferStrength(0.42);
+const DAY_SKIN = 0.55;
+const MEAN_MOVE: [number, number, number] = [12, 6, 8];
 
 function linearToSrgbByte(c: number): number {
   const x = Math.min(1, Math.max(0, c));
@@ -87,6 +88,8 @@ function closestLight(sample: LightSample): LightId {
   let bestScore = Number.POSITIVE_INFINITY;
   const stats = { mean: sample.plateLab, std: [1, 1, 1] as Lab, count: 1 };
   for (const id of ["day", "warm", "evening"] as const) {
+    // A bright plate is not an evening scene. The evening grade is only a dim option.
+    if (id === "evening" && plateLuma(sample.plateLinear) > 0.34) continue;
     const graded = gradePlate(stats, sample.plateLinear, LIGHTS[id].grade);
     const dL = (graded.mean[0] - sample.personLab[0]) / 20;
     const db = (graded.mean[2] - sample.personLab[2]) / 8;
@@ -118,7 +121,7 @@ export function chooseLight(sample: LightSample, choice: LightChoice): LightPick
       keyLift: 0.04,
       skinMix: DAY_SKIN,
       colorStrength: DAY_STRENGTH,
-      meanClamp: [18, 8, 8],
+      meanClamp: MEAN_MOVE,
     };
   }
   const plateLuma =
@@ -132,10 +135,10 @@ export function chooseLight(sample: LightSample, choice: LightChoice): LightPick
     backlit: true,
     grade,
     exposure,
-    keyLift: 0.78,
-    skinMix: 1,
-    colorStrength: 0.9,
-    meanClamp: [16, 14, 56],
+    keyLift: 0.2,
+    skinMix: 0.4,
+    colorStrength: DAY_STRENGTH,
+    meanClamp: MEAN_MOVE,
   };
 }
 

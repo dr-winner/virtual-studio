@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chooseLight, plateLuma } from "../src/pipeline/light.ts";
+import { chooseLight, LIGHTS, plateLuma } from "../src/pipeline/light.ts";
 import type { LightSample } from "../src/pipeline/light.ts";
 
 const loft: LightSample = {
@@ -26,6 +26,8 @@ test("a backlit subject stays on the day grade and is lifted", () => {
   assert.equal(pick.id, "day");
   assert.ok(pick.exposure >= 1.25 && pick.exposure <= 2.1, `exposure ${pick.exposure}`);
   assert.ok(pick.keyLift > 0.1);
+  assert.ok(pick.colorStrength <= 0.5, `strength ${pick.colorStrength}`);
+  assert.ok(pick.meanClamp[2] <= 10, `b clamp ${pick.meanClamp[2]}`);
 });
 
 test("auto does not hide a bright subject in the evening grade", () => {
@@ -49,6 +51,15 @@ test("a manual evening choice is kept", () => {
   assert.equal(pick.id, "evening");
   assert.equal(pick.backlit, true);
   assert.ok(pick.grade[2] < pick.grade[0]);
+});
+
+test("warm and evening grades stay subtle", () => {
+  assert.ok(LIGHTS.warm.grade[0] < 1.08 && LIGHTS.warm.grade[2] > 0.88);
+  assert.ok(LIGHTS.evening.grade[0] > 0.75 && LIGHTS.evening.grade[2] > 0.6);
+  assert.ok(LIGHTS.evening.grade[2] < LIGHTS.evening.grade[0]);
+  const warm = chooseLight(loft, "warm");
+  const evening = chooseLight(loft, "evening");
+  assert.ok(warm.colorStrength <= 0.5 && evening.colorStrength <= 0.5);
 });
 
 test("plate luma is the Rec.709 mix", () => {
