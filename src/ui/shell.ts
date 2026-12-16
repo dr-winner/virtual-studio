@@ -3,6 +3,7 @@ import { LIGHT_CHOICES, type LightChoice } from "../pipeline/light.ts";
 import { VirtualStudio, type FixtureId, type StudioStatus } from "../pipeline/pipeline.ts";
 import { SEGMENTER_CHOICES, type SegmenterChoice } from "../pipeline/segmenter.ts";
 import { SETS } from "../pipeline/sets.ts";
+import { fileInputUrl } from "./file-input.ts";
 
 export function mount(root: Element): void {
   root.innerHTML = `
@@ -151,6 +152,12 @@ export function mount(root: Element): void {
   start.addEventListener("click", () => run(() => studio.startCamera()));
   desk.addEventListener("click", () => run(() => studio.startFixture("desk" satisfies FixtureId)));
   call.addEventListener("click", () => run(() => studio.startFixture("call")));
+  const requested = fileInputUrl(window.location.href);
+  if (requested) {
+    run(() => studio.startFile(requested));
+  } else if (new URL(window.location.href).searchParams.has("input")) {
+    status.textContent = "The input has to be a video on this same origin, for example ?input=/fixtures/mixkit-4834-desk.mp4";
+  }
   stop.addEventListener("click", () => studio.stop());
   matte.addEventListener("change", () => studio.setMatteView(matte.checked));
   still.addEventListener("click", () => {

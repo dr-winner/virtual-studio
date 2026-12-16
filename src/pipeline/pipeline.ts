@@ -201,6 +201,13 @@ export class VirtualStudio {
     }, "Preparing the set…");
   }
 
+  /** Play a same-origin video URL. The caller has already checked the origin. */
+  async startFile(url: string): Promise<void> {
+    await this.begin(async () => {
+      await this.capture.openFile(url);
+    }, "Preparing the set…");
+  }
+
   stop(): void {
     this.session++;
     this.running = false;

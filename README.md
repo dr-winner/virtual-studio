@@ -9,6 +9,8 @@ npm run dev
 
 The dev server listens on `0.0.0.0` and `$PORT` (or 5173). Open the page and click **Start camera** or a test clip. Capture starts on that click. While it is running, the tally reads **Camera on**, **Test input**, or **Recording**.
 
+A same-origin video plays without a click when the page is opened with `?input=`. The path is resolved against this origin, and anything else is refused. `?input=/fixtures/mixkit-4834-desk.mp4` is the seated clip. `?input=/fixtures/mixkit-10457-call.mp4` is the backlit clip. Put another file under the site root and use its path the same way.
+
 `npm test` runs the unit tests (fail-closed, Lab transfer, quality steps, placement, and a source scan that keeps the raw camera inside the pipeline). If the dev server is up and `puppeteer-core` can be imported, it also plays both stock clips and checks that the face and torso stay near alpha 1, that the window’s edges are not correlated with that interior, and that the sky above the head is not darkened.
 
 ## What was measured
