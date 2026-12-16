@@ -107,7 +107,13 @@ vec2 sourceUv(vec2 uv) {
 }
 
 float shapeAlpha(float a) {
-  if (u_soft > 0.5) return smoothstep(0.02, 0.92, a);
+  if (u_soft > 0.5) {
+    // Feather the silhouette, then force the core opaque so the plate cannot
+    // show through the face or the torso.
+    float feather = smoothstep(0.06, 0.42, a);
+    float core = smoothstep(0.42, 0.7, a);
+    return mix(feather, 1.0, core);
+  }
   return smoothstep(0.08, 0.62, a);
 }
 
@@ -166,6 +172,11 @@ void main() {
     return;
   }
   float prev = texture(u_hist, v_uv).r;
+  // The face and torso stay opaque. Temporal smoothing is for the feather.
+  if (curr > 0.9 && prev > 0.82) {
+    fragColor = vec4(1.0, 0.0, 0.0, 1.0);
+    return;
+  }
   float spatial = abs(curr - texture(u_curr, v_uv + vec2(u_texel.x * 2.0, 0.0)).r);
   spatial = max(spatial, abs(curr - texture(u_curr, v_uv + vec2(0.0, u_texel.y * 2.0)).r));
   float moving = max(spatial, abs(curr - prev));
@@ -185,11 +196,14 @@ uniform float u_squash;
 in vec2 v_uv;
 out vec4 fragColor;
 void main() {
-  vec2 p = v_uv - u_shift;
+  // This buffer is sampled after an odd number of framebuffer writes, which
+  // flips it against the plate. Build the floor shadow on the opposite row.
+  vec2 scene = vec2(v_uv.x, 1.0 - v_uv.y);
+  vec2 p = scene - u_shift;
   p.y = u_floorY + (p.y - u_floorY) / max(u_squash, 0.05);
   float a = 0.0;
   if (p.x >= 0.0 && p.y >= 0.0 && p.x <= 1.0 && p.y <= 1.0) a = texture(u_alpha, p).r;
-  float floorFade = smoothstep(0.55, 0.82, v_uv.y);
+  float floorFade = smoothstep(0.55, 0.82, scene.y);
   fragColor = vec4(a * floorFade, 0.0, 0.0, 1.0);
 }
 `;
@@ -227,7 +241,10 @@ uniform float u_matteView;
 uniform float u_time;
 uniform float u_furniture;
 uniform float u_deskEdge;
+uniform float u_deskDrop;
+uniform float u_armReach;
 uniform vec3 u_grade;
+uniform vec3 u_fill;
 uniform float u_exposure;
 uniform float u_keyLift;
 uniform float u_skinMix;
@@ -346,9 +363,10 @@ void main() {
 
   if (u_shadowStrength > 0.001) {
     float sh = texture(u_shadow, v_uv).r * u_shadowStrength;
-    float neigh = texture(u_alpha, v_uv + vec2(u_texel.x * 3.0, u_texel.y * 2.0)).r;
-    neigh = max(neigh, texture(u_alpha, v_uv + vec2(-u_texel.x * 3.0, u_texel.y * 2.0)).r);
-    neigh = max(neigh, texture(u_alpha, v_uv + vec2(0.0, u_texel.y * 5.0)).r);
+    // Sample the matte above this pixel so the darkening falls on the floor, not the sky.
+    float neigh = texture(u_alpha, v_uv + vec2(-u_texel.x * 3.0, -u_texel.y * 4.0)).r;
+    neigh = max(neigh, texture(u_alpha, v_uv + vec2(u_texel.x * 3.0, -u_texel.y * 4.0)).r);
+    neigh = max(neigh, texture(u_alpha, v_uv + vec2(0.0, -u_texel.y * 6.0)).r);
     float contact = clamp(neigh - a, 0.0, 1.0) * u_contactStrength;
     bg *= 1.0 - clamp(sh + contact, 0.0, 0.72) * (1.0 - smoothstep(0.2, 0.85, a));
   }
@@ -361,8 +379,17 @@ void main() {
     float plateY = dot(bg, vec3(0.2126, 0.7152, 0.0722));
     // A soft edge whose colour is not the plate's is still the old room, bright or dark.
     float offPlate = smoothstep(0.05, 0.18, abs(edgeY - plateY));
-    float softEdge = 1.0 - smoothstep(0.22, 0.8, a);
-    cam = mix(cam, bg, clamp(max(max(outer, spillMix), offPlate * softEdge), 0.0, 1.0));
+    // Only the outer feather. A wide band here paints the window through the face.
+    float softEdge = 1.0 - smoothstep(0.1, 0.4, a);
+    // A backlit rim is brighter than the glass. Replace it where a neighbour is
+    // already background, which keeps the solid face.
+    float edgeN = texture(u_alpha, v_uv + vec2(0.0, -u_texel.y * 4.0)).r;
+    edgeN = min(edgeN, texture(u_alpha, v_uv + vec2(u_texel.x * 4.0, 0.0)).r);
+    edgeN = min(edgeN, texture(u_alpha, v_uv + vec2(-u_texel.x * 4.0, 0.0)).r);
+    edgeN = min(edgeN, texture(u_alpha, v_uv + vec2(0.0, u_texel.y * 4.0)).r);
+    float onRim = 1.0 - smoothstep(0.12, 0.6, edgeN);
+    float hot = smoothstep(0.08, 0.24, edgeY - plateY) * onRim;
+    cam = mix(cam, bg, clamp(max(max(max(outer, spillMix), offPlate * softEdge), hot), 0.0, 1.0));
   }
 
   vec3 fg = cam;
@@ -374,12 +401,11 @@ void main() {
     fg = mix(fg, screenCol, wrapMask * u_wrapStrength);
   }
   if (u_keyLift > 0.001) {
-    vec2 key = u_keyDir;
-    float keyLen = length(key);
-    vec2 keyN = keyLen > 0.001 ? key / keyLen : vec2(0.0, -1.0);
-    float facing = clamp(dot(normalize(v_uv - vec2(0.5) + 1e-4), keyN) * 0.5 + 0.5, 0.0, 1.0);
-    float body = smoothstep(0.42, 0.78, a);
-    fg += plate * facing * u_keyLift * body;
+    // A flat daylight tint. Adding the plate here stamps the mullions onto the face.
+    float fillY = max(dot(u_fill, vec3(0.2126, 0.7152, 0.0722)), 0.04);
+    vec3 tint = clamp(u_fill / fillY, vec3(0.62), vec3(1.45));
+    float amt = clamp(u_keyLift, 0.0, 0.8) * smoothstep(0.78, 0.96, a);
+    fg *= mix(vec3(1.0), tint, amt);
   }
   if (u_rimStrength > 0.001) {
     vec2 rimKey = u_keyDir;
@@ -387,25 +413,35 @@ void main() {
     vec2 rimKeyN = rimKeyLen > 0.001 ? rimKey / rimKeyLen : vec2(0.0, -1.0);
     vec2 fromCenter = v_uv - vec2(0.5);
     float facing = clamp(dot(normalize(fromCenter + 1e-4), rimKeyN) * 0.5 + 0.5, 0.0, 1.0);
-    fg += srgbToLinear(u_rimColor) * rim * facing * u_rimStrength * smoothstep(0.28, 0.62, a);
+    float fgY = dot(fg, vec3(0.2126, 0.7152, 0.0722));
+    float bgY = dot(bg, vec3(0.2126, 0.7152, 0.0722));
+    float notHot = 1.0 - smoothstep(0.02, 0.14, fgY - bgY);
+    fg += srgbToLinear(u_rimColor) * rim * facing * u_rimStrength * smoothstep(0.28, 0.62, a) * notHot;
   }
 
-  vec4 desk = texture(u_fg, v_uv);
-  float deskA = u_furniture > 0.5 ? desk.a : 0.0;
+  float texY = v_uv.y - u_deskDrop;
+  vec4 desk = texture(u_fg, vec2(v_uv.x, clamp(texY, 0.0, 1.0)));
+  float deskA = (u_furniture > 0.5 && texY >= 0.0 && texY <= 1.0) ? desk.a : 0.0;
   vec3 deskRgb = srgbToLinear(desk.rgb) * u_grade;
   if (deskA > 0.001 && u_contactStrength > 0.001) {
     float edge = u_deskEdge;
-    float arm = texture(u_alpha, vec2(v_uv.x, edge - 0.012)).r;
-    arm = max(arm, texture(u_alpha, vec2(v_uv.x, edge - 0.035)).r);
-    arm = max(arm, texture(u_alpha, vec2(v_uv.x - 0.03, edge - 0.02)).r);
-    arm = max(arm, texture(u_alpha, vec2(v_uv.x + 0.03, edge - 0.02)).r);
-    float fall = exp(-max(v_uv.y - edge, 0.0) * 16.0);
-    float onDesk = smoothstep(edge - 0.01, edge + 0.006, v_uv.y);
-    deskRgb *= 1.0 - clamp(arm * fall * onDesk * u_contactStrength * 1.8, 0.0, 0.66);
+    float arm = texture(u_alpha, vec2(v_uv.x, edge - 0.008)).r;
+    arm = max(arm, texture(u_alpha, vec2(v_uv.x - 0.015, edge - 0.008)).r);
+    arm = max(arm, texture(u_alpha, vec2(v_uv.x + 0.015, edge - 0.008)).r);
+    float fall = exp(-max(v_uv.y - edge, 0.0) * 28.0);
+    float onDesk = smoothstep(edge - 0.004, edge + 0.004, v_uv.y);
+    deskRgb *= 1.0 - clamp(arm * fall * onDesk * u_contactStrength * 1.6, 0.0, 0.42);
   }
 
   vec3 outLin = fg * a + bg * (1.0 - a);
-  outLin = mix(outLin, deskRgb, deskA);
+  // Hands that hang below the elbows composite over the wood. A torso that
+  // simply runs off the frame stays behind the desk, with no faded duplicate.
+  float pastEdge = step(u_deskEdge, v_uv.y) * step(v_uv.y, u_deskEdge + 0.08);
+  float onWood = pastEdge * u_armReach * step(0.55, a);
+  vec3 withDesk = mix(bg, deskRgb, deskA);
+  vec3 armsOnWood = mix(withDesk, fg, a);
+  vec3 behindDesk = mix(outLin, deskRgb, deskA);
+  outLin = mix(behindDesk, armsOnWood, onWood);
   vec3 outS = linearToSrgb(clamp(outLin, 0.0, 1.0));
   if (u_grainOn > 0.5) {
     float n = hash12(gl_FragCoord.xy + fract(u_time) * 17.0) - 0.5;

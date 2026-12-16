@@ -207,6 +207,98 @@ export function portraitCue(mask: Float32Array, w: number, h: number): PortraitC
   };
 }
 
+/**
+ * True when the middle of the matte hangs below the outer sides, which is
+ * forearms and hands in front of the torso. A torso that runs off the frame
+ * does not.
+ */
+/**
+ * A laptop or phone in front of the person becomes a narrow plateau under the
+ * arms. Drop that tail. A torso that simply gets a little narrower stays.
+ */
+export function trimForegroundProp(mask: Float32Array, w: number, h: number): void {
+  const threshold = 0.5;
+  const widths = new Int32Array(h);
+  for (let y = 0; y < h; y++) {
+    let n = 0;
+    const row = y * w;
+    for (let x = 0; x < w; x++) if ((mask[row + x] ?? 0) >= threshold) n++;
+    widths[y] = n;
+  }
+  const yStart = Math.floor(h * 0.4);
+  let peak = 0;
+  let peakY = yStart;
+  for (let y = yStart; y < h; y++) {
+    const width = widths[y] ?? 0;
+    if (width > peak) {
+      peak = width;
+      peakY = y;
+    }
+  }
+  if (peak < w * 0.08) return;
+  let cut = -1;
+  let narrow = 0;
+  for (let y = peakY; y < h; y++) {
+    if ((widths[y] ?? 0) < peak * 0.45) narrow++;
+    else narrow = 0;
+    if (narrow >= 3) {
+      cut = y - 2;
+      break;
+    }
+  }
+  if (cut < 0) return;
+  let last = cut;
+  for (let y = cut; y < h; y++) if ((widths[y] ?? 0) > 0) last = y;
+  const tail = last - cut + 1;
+  if (tail < 6 || tail > h * 0.2) return;
+  let tailPeak = 0;
+  for (let y = cut; y < h; y++) tailPeak = Math.max(tailPeak, widths[y] ?? 0);
+  if (tailPeak > peak * 0.45 || tailPeak < 8) return;
+  const y0 = Math.max(0, cut - 1);
+  for (let y = y0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) mask[row + x] = 0;
+  }
+}
+
+export function handsForward(mask: Float32Array, width: number, height: number): boolean {
+  const threshold = 0.28;
+  let left = width;
+  let right = -1;
+  let top = height;
+  let bottom = -1;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      if ((mask[row + x] ?? 0) < threshold) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  if (right - left < 8 || bottom - top < 8) return false;
+  const span = right - left;
+  const bottomOf = (x0: number, x1: number): number => {
+    for (let y = height - 1; y >= 0; y--) {
+      const row = y * width;
+      for (let x = x0; x <= x1; x++) {
+        if ((mask[row + x] ?? 0) >= threshold) return y / height;
+      }
+    }
+    return 0;
+  };
+  const outer = Math.max(
+    bottomOf(left, left + Math.max(1, Math.round(span * 0.18))),
+    bottomOf(right - Math.max(1, Math.round(span * 0.18)), right),
+  );
+  const center = bottomOf(
+    left + Math.round(span * 0.35),
+    right - Math.round(span * 0.35),
+  );
+  return center - outer > 0.035;
+}
+
 export function confidenceToBytes(mask: Float32Array): Uint8Array {
   const bytes = new Uint8Array(mask.length);
   for (let i = 0; i < mask.length; i++) {

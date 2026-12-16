@@ -61,6 +61,7 @@ export class CaptureSession {
       video.preload = "auto";
       video.src = url;
       this.video = video;
+      addEventListener("vs-freeze", this.onFreeze);
       await video.play();
       this.scheduleFile(this.pumpToken);
     } catch (error) {
@@ -99,6 +100,7 @@ export class CaptureSession {
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = null;
     if (this.video) {
+      removeEventListener("vs-freeze", this.onFreeze);
       this.video.pause();
       this.video.removeAttribute("src");
       this.video.load();
@@ -125,6 +127,15 @@ export class CaptureSession {
       // Closing the reader rejects the pending read. That is the stop path.
     }
   }
+
+  /** A test freezes one file frame without putting the raw video in the page. */
+  private onFreeze = (event: Event): void => {
+    const video = this.video;
+    const time = (event as CustomEvent<number>).detail;
+    if (!video || typeof time !== "number") return;
+    video.pause();
+    video.currentTime = time;
+  };
 
   private async playDetached(stream: MediaStream, token: number): Promise<void> {
     const video = document.createElement("video");

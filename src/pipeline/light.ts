@@ -132,10 +132,10 @@ export function chooseLight(sample: LightSample, choice: LightChoice): LightPick
     backlit: true,
     grade,
     exposure,
-    keyLift: 0.3,
-    skinMix: 0.7,
-    colorStrength: 0.82,
-    meanClamp: [10, 14, 18],
+    keyLift: 0.78,
+    skinMix: 1,
+    colorStrength: 0.9,
+    meanClamp: [16, 14, 56],
   };
 }
 

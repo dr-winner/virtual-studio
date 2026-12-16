@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boundsOf, keepLargestComponent, portraitCue, shouldInvertMask } from "../src/pipeline/mask.ts";
+import { boundsOf, handsForward, keepLargestComponent, portraitCue, shouldInvertMask, trimForegroundProp } from "../src/pipeline/mask.ts";
 import { IDENTITY_PLACEMENT, placementFor } from "../src/pipeline/placement.ts";
 
 test("bounds and invert follow a centered person", () => {
@@ -66,4 +66,42 @@ test("eye line framing uses the head, not a wide desk in the matte", () => {
   const placed = placementFor(cue, { x: 0.1, y: 0.1, width: 0.8, height: 0.85 }, framing, true);
   assert.equal(placed.targetY, framing.targetEyeY);
   assert.ok(placed.scale < 2.2);
+});
+
+test("hands that hang below the elbows count as resting forward", () => {
+  const w = 60;
+  const h = 80;
+  const mask = new Float32Array(w * h);
+  for (let y = 10; y < 50; y++) {
+    for (let x = 10; x < 50; x++) mask[y * w + x] = 1;
+  }
+  for (let y = 50; y < 72; y++) {
+    for (let x = 24; x < 36; x++) mask[y * w + x] = 1;
+  }
+  assert.equal(handsForward(mask, w, h), true);
+});
+
+test("a narrow object under the arms is cut out of the matte", () => {
+  const w = 80;
+  const h = 120;
+  const mask = new Float32Array(w * h);
+  for (let y = 15; y < 90; y++) {
+    for (let x = 18; x < 62; x++) mask[y * w + x] = 1;
+  }
+  for (let y = 96; y < 112; y++) {
+    for (let x = 34; x < 46; x++) mask[y * w + x] = 1;
+  }
+  trimForegroundProp(mask, w, h);
+  assert.equal(mask[40 * w + 40], 1);
+  assert.equal(mask[100 * w + 40], 0);
+});
+
+test("a torso that runs off the frame does not count as hands on the desk", () => {
+  const w = 60;
+  const h = 80;
+  const mask = new Float32Array(w * h);
+  for (let y = 8; y < 78; y++) {
+    for (let x = 16; x < 44; x++) mask[y * w + x] = 1;
+  }
+  assert.equal(handsForward(mask, w, h), false);
 });

@@ -9,7 +9,7 @@ npm run dev
 
 The dev server listens on `0.0.0.0` and `$PORT` (or 5173). Open the page and click **Start camera** or a test clip. Capture starts on that click. While it is running, the tally reads **Camera on**, **Test input**, or **Recording**.
 
-`npm test` runs the unit tests (fail-closed, Lab transfer, quality steps, placement, and a source scan that keeps the raw camera inside the pipeline).
+`npm test` runs the unit tests (fail-closed, Lab transfer, quality steps, placement, and a source scan that keeps the raw camera inside the pipeline). If the dev server is up and `puppeteer-core` can be imported, it also plays both stock clips and checks that the face and torso stay near alpha 1, that the window’s edges are not correlated with that interior, and that the sky above the head is not darkened.
 
 ## What was measured
 
@@ -109,11 +109,11 @@ WebGPU is not a second compositor. Safari’s WebGPU path is unreliable, MediaPi
 
 All of them are toggles, default on. The composite is linear-light, then a Lab grade, then back to sRGB. The plate is a locked-off photograph, not a live 3D scene.
 
-- **Lab color transfer** toward the plate (Reinhard, clamped: L mean ±18, a/b ±8, std ratio 0.72–1.35). Shader strength is 0.52. Skin-like Lab pixels get 0.35× that. Stats are six numbers plus a noise estimate, smoothed over time, not a face template. When the subject is backlit, exposure is lifted first (up to 2× linear), the Lab clamp on L stays small so it does not stack on that lift, skin takes more of the white-balance match, and a key from the window direction is added on the body.
+- **Lab color transfer** toward the plate (Reinhard, clamped: L mean ±18, a/b ±8, std ratio 0.72–1.35). Shader strength is 0.52. Skin-like Lab pixels get 0.35× that. Stats are six numbers plus a noise estimate, smoothed over time, not a face template. When the subject is backlit, exposure is lifted first (up to 2× linear), the Lab target is the window colour rather than the beige walls, and a daylight tint multiplies the body. The plate image is not added back onto the face.
 - **Light wrap and rim.** Wrap screens a blurred plate onto the silhouette. A rim tint follows the set’s key direction. Strengths are 0.34 and 0.22 so a bright window does not paint a second outline.
-- **Defringe.** The outer fringe takes the plate’s colour, so leftover alpha composites plate-on-plate. A pixel that is brighter than the hair or the coat inside it (the backlit spill) does the same, out to a higher alpha. A mid band that is not spill still pulls the person’s own colour inward, so the hair is not erased. MODNet’s alpha is only gently shaped (`smoothstep` 0.02–0.92). MediaPipe keeps the harder curve.
-- **Set desk.** Each plate has a foreground layer (`public/sets/*-desk.png`) drawn after the person. It is a Cycles render of Poly Haven’s CC0 `WoodenTable_01`, lit by the same `story_studio_01` HDRI and filmed from the same camera as the plate. The far edge sits low enough that forearms and hands can rest on it. MODNet keeps the arms in the matte. The arm contact darkens the desk top where the matte meets that edge. The **Set desk** toggle turns the layer off.
-- **Contact shadow.** The alpha is squashed toward the floor line, offset away from the key, blurred, and multiplied into the plate, with a tighter darkening just outside the body. The desk contact is the same toggle, applied on the furniture.
+- **Defringe.** The outer fringe takes the plate’s colour, so leftover alpha composites plate-on-plate. A pixel on the silhouette that is brighter than the plate, with a background neighbour, is replaced too. That is the backlit rim. It does not run across the solid face. MODNet feathers the edge and then forces the core to 1 once the raw alpha is past about 0.42, so the window cannot show through the cheeks. MediaPipe keeps the harder curve.
+- **Set desk.** Each plate has a foreground layer (`public/sets/*-desk.png`) drawn after the person. It is a Cycles render of Poly Haven’s CC0 `WoodenTable_01`, lit by the same `story_studio_01` HDRI and filmed from the same camera as the plate. When the matte’s hands hang below the elbows, those hands composite over the wood. A narrow object under the arms, such as the laptop in the source shot, is cut out of the matte. When the hands do not hang forward, the shot is framed tighter and the desk edge sits at the bottom of the frame. The **Set desk** toggle turns the layer off.
+- **Contact shadow.** The alpha is squashed toward the floor line, offset away from the key, blurred, and multiplied into the plate. The shadow buffer is one framebuffer write plus an even number of blurs, so it is built on the opposite row and samples on the floor. A short darkening sits on the wood just under the wrists. The same toggle drives both.
 - **Defocus and grain.** A 48×48 high-pass estimates which side is noisier. The plate is mixed toward its blur by a clamped amount (0.14–0.62). Grain is added to the cleaner side, and the amount is clamped. Webcams and these stock clips are already noisier than the plate, so grain is not poured onto the person by default.
 - **Camera scale.** The eyes are placed on a line in the plate and the head is scaled to a bit under a third of the frame, from the width of the matte just under the crown, so the torso and the arms sit above the desk. A wide desk attached to the matte does not set the scale. If the head cannot be found, the fallback still fits the whole matte. Turning the toggle off snaps back to identity.
 - **Light.** Each set has Day, Warm, and Evening. Those are one grade applied to the plate and the desk together. Auto picks the grade whose Lab is closest to the person, except a backlit subject stays on Day and is lifted toward the window. The Light radios can pin a grade.
@@ -137,11 +137,15 @@ One loft, two locked-off seats, from the CC0 equirectangular `story_studio_01` b
 
 ## Would a stranger spot it
 
-Yes. The desk is no longer the tell. On the seated clip the crossed forearms meet a wood top that was rendered in this loft’s light, and the lap is behind it. A stranger can still tell. The backlit face stays warmer than the cool window even after the exposure lift. On the settled MODNet frame a skin patch read about 138, 114, 106 while the pane beside him read about 137, 159, 202. The hair still has a soft contour. MediaPipe, on the same desk, keeps a much thicker outline.
+Yes. I would not call it a pass.
+
+On the MODNet frames the person is opaque. The eroded face and torso sit at alpha 1.0 on both clips, and the horizontal detail inside that core correlates with the plate at about 0.01, so the window grid is not in the face. The sky just above the head matches the plate to within about one level. The dark patch that used to hang in the window was the floor shadow sampled upside down; it is gone. The seated woman’s forearms and hands rest on the wood, and the laptop from her original room is not on the desk. The backlit man’s arms are not in a rest pose, so the frame is tighter and the desk is a band along the bottom. His bright skin reads about 168, 148, 149. A pane beside him reads about 126, 137, 167. The face is in daylight and it is still warmer than the glass. Hair keeps a thin light contour.
+
+MediaPipe’s outline is wider. On the seated clip the hands stay behind the desk; the forearms meet the wood and the source laptop does not. The same opacity and sky checks pass.
 
 ## Ranked gaps
 
-1. **Backlight is lifted, and it is not the window’s light.** Auto keeps a backlit subject on the day grade, raises exposure, and adds a key from the window side. The face becomes visible skin. It does not take the glass’s blue. Pushing that further paints the face.
+1. **Backlight is lifted, and it is not the window’s light.** Auto keeps a backlit subject on the day grade, raises exposure, and grades the face toward the window’s colour. Bright skin on the settled MODNet frame reads about 168, 148, 149 against a pane at about 126, 137, 167. Pushing that further paints the face.
 2. **Hair still has a contour.** On MODNet the edge carries the plate, and it is a few pixels wide. It does not grow flyaway strands. MediaPipe’s outline is much wider.
 3. **The arm shadow is still a darkening of the desk** from the alpha just above the edge. The wood grain and the window reflection on it are the render. The contact is not a shadow of the forearm.
 4. **There is no microphone.** The table reads as a desk you are sitting at. It does not yet read as a podcast set with a mic.

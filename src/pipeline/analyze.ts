@@ -11,6 +11,8 @@ export type FrameStats = {
   surroundLuma: number;
   /** Mean linear RGB of the kept samples. */
   linearMean: [number, number, number] | null;
+  /** Linear RGB of the brightest kept samples. On a plate this is the window. */
+  keyLinear: [number, number, number] | null;
 };
 
 const SIZE = 48;
@@ -41,7 +43,7 @@ function read(
 ): FrameStats {
   const canvas = new OffscreenCanvas(SIZE, SIZE);
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return { lab: null, noise: 0, coverage: 0, luma: 0, surroundLuma: 0, linearMean: null };
+  if (!ctx) return { lab: null, noise: 0, coverage: 0, luma: 0, surroundLuma: 0, linearMean: null, keyLinear: null };
   ctx.drawImage(bitmap, 0, 0, SIZE, SIZE);
   const data = ctx.getImageData(0, 0, SIZE, SIZE).data;
   const samples: [number, number, number][] = [];
@@ -53,6 +55,7 @@ function read(
   let surroundSum = 0;
   let surroundN = 0;
   const linearSum: [number, number, number] = [0, 0, 0];
+  const keptLinear: { y: number; rgb: [number, number, number] }[] = [];
   for (let y = 0; y < SIZE; y++) {
     for (let x = 0; x < SIZE; x++) {
       const p = (y * SIZE + x) * 4;
@@ -82,6 +85,7 @@ function read(
       linearSum[0] += linR;
       linearSum[1] += linG;
       linearSum[2] += linB;
+      keptLinear.push({ y: yLin, rgb: [linR, linG, linB] });
     }
   }
   return {
@@ -93,7 +97,23 @@ function read(
     linearMean: covered
       ? [linearSum[0] / covered, linearSum[1] / covered, linearSum[2] / covered]
       : null,
+    keyLinear: keyColor(keptLinear),
   };
+}
+
+/** Mean linear colour of the brightest slice. A plate's bright slice is the window. */
+function keyColor(samples: { y: number; rgb: [number, number, number] }[]): [number, number, number] | null {
+  if (samples.length < 8) return null;
+  const ranked = samples.slice().sort((a, b) => b.y - a.y);
+  const n = Math.max(8, Math.round(ranked.length * 0.12));
+  const acc: [number, number, number] = [0, 0, 0];
+  for (let i = 0; i < n; i++) {
+    const rgb = ranked[i]!.rgb;
+    acc[0] += rgb[0];
+    acc[1] += rgb[1];
+    acc[2] += rgb[2];
+  }
+  return [acc[0] / n, acc[1] / n, acc[2] / n];
 }
 
 /** Foreground stats. The mask is the frame-scoped confidence from the segmenter. */

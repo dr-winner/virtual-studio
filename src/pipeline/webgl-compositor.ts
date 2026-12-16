@@ -31,6 +31,12 @@ export type CompositeFrame = {
   keyLift: number;
   skinMix: number;
   colorStrength: number;
+  /** Linear RGB of the window, already graded. A flat tint, not the plate image. */
+  fill: [number, number, number];
+  /** 1 draws the hands over the desk. 0 keeps the whole body behind it. */
+  armReach: number;
+  /** Far edge of the desk in screen space, y down. */
+  deskEdge: number;
 };
 
 export type CompositeTiming = { cpuMs: number; gpuMs: number | null };
@@ -329,6 +335,9 @@ export class WebGL2Compositor {
     gl.uniform3f(prog.loc.u_grade ?? null, frame.grade[0], frame.grade[1], frame.grade[2]);
     gl.uniform1f(prog.loc.u_exposure ?? null, frame.exposure);
     gl.uniform1f(prog.loc.u_keyLift ?? null, on.rim || on.color ? frame.keyLift : 0);
+    gl.uniform3f(prog.loc.u_fill ?? null, frame.fill[0], frame.fill[1], frame.fill[2]);
+    gl.uniform1f(prog.loc.u_deskDrop ?? null, frame.deskEdge - 0.812);
+    gl.uniform1f(prog.loc.u_armReach ?? null, frame.armReach);
     gl.uniform1f(prog.loc.u_skinMix ?? null, frame.skinMix);
     gl.uniform1f(prog.loc.u_wrapStrength ?? null, on.wrap ? LOOK.wrapStrength : 0);
     gl.uniform1f(prog.loc.u_rimStrength ?? null, on.rim ? LOOK.rimStrength : 0);
@@ -341,7 +350,7 @@ export class WebGL2Compositor {
     gl.uniform1f(prog.loc.u_matteView ?? null, frame.showMatte ? 1 : 0);
     gl.uniform1f(prog.loc.u_time ?? null, frame.time);
     gl.uniform1f(prog.loc.u_furniture ?? null, frame.features.furniture && this.hasFg ? 1 : 0);
-    gl.uniform1f(prog.loc.u_deskEdge ?? null, frame.variant.deskEdge);
+    gl.uniform1f(prog.loc.u_deskEdge ?? null, frame.deskEdge);
     this.attrib(prog.program);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }

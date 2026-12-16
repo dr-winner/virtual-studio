@@ -19,7 +19,7 @@ export type SetVariant = {
   fovDeg: number;
   /** Opaque furniture drawn in front of the person. */
   foregroundUrl: string;
-  /** Far edge of that furniture, y down. Arms meet the desk here. */
+  /** Far edge of that furniture when the camera scale is off, y down. */
   deskEdge: number;
 };
 
@@ -45,7 +45,7 @@ export const SETS: SetVariant[] = [
     perspective: 0.04,
     fovDeg: 64,
     foregroundUrl: "/sets/loft-window-desk.png",
-    deskEdge: 0.811,
+    deskEdge: 0.9,
   },
   {
     id: "loft-wall",
@@ -63,7 +63,7 @@ export const SETS: SetVariant[] = [
     perspective: 0.038,
     fovDeg: 64,
     foregroundUrl: "/sets/loft-wall-desk.png",
-    deskEdge: 0.811,
+    deskEdge: 0.9,
   },
 ];
 

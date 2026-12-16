@@ -3,8 +3,8 @@ import { CaptureSession } from "./capture.ts";
 import { displayFor, initialFailState, noteDrop, noteFailure, noteGood, noteStart, noteUserStop, type FailState, type Mode } from "./fail-closed.ts";
 import { LOOK, defaultFeatures, type RealismFeatures } from "./features.ts";
 import { labTransfer, lerpLab, type Lab, type LabStats } from "./lab.ts";
-import { chooseLight, gradePlate, LIGHTS, type LightChoice, type LightId } from "./light.ts";
-import { confidenceToBytes, portraitCue, type Bounds, type PortraitCue } from "./mask.ts";
+import { chooseLight, gradePlate, linearToLab, LIGHTS, type LightChoice, type LightId } from "./light.ts";
+import { confidenceToBytes, handsForward, portraitCue, type Bounds, type PortraitCue } from "./mask.ts";
 import { ProgramOutput } from "./output.ts";
 import { IDENTITY_PLACEMENT, lerpPlacement, placementFor, type Placement } from "./placement.ts";
 import { initialQuality, qualitySettings, stepQuality, type QualityClock, type QualityLevel } from "./quality.ts";
@@ -68,6 +68,8 @@ export class VirtualStudio {
   private backlit = false;
   private grade: [number, number, number] = [1, 1, 1];
   private exposure = 1;
+  /** 1 when the matte's hands hang below the elbows, so they draw over the desk. */
+  private armReach = 0;
   private keyLift = 0.04;
   private skinMix = 0.35;
   private colorStrength = LOOK.colorStrength;
@@ -91,7 +93,7 @@ export class VirtualStudio {
   private placement: Placement = { ...IDENTITY_PLACEMENT };
   private labScale: Lab = [1, 1, 1];
   private labShift: Lab = [0, 0, 0];
-  private plateStats = new Map<string, { lab: LabStats; noise: number; linearMean: [number, number, number] }>();
+  private plateStats = new Map<string, { lab: LabStats; noise: number; linearMean: [number, number, number]; keyLinear: [number, number, number] }>();
   private personNoise = 0.02;
   private defocus = 0.22;
   private lastSegmentMs = 0;
@@ -359,8 +361,13 @@ export class VirtualStudio {
     const bitmap = await createImageBitmap(await response.blob());
     this.compositor?.setPlate(bitmap);
     const stats = analyzePlate(bitmap);
-    if (stats.lab && stats.linearMean) {
-      this.plateStats.set(variant.id, { lab: stats.lab, noise: clampNoise(stats.noise), linearMean: stats.linearMean });
+    if (stats.lab && stats.linearMean && stats.keyLinear) {
+      this.plateStats.set(variant.id, {
+        lab: stats.lab,
+        noise: clampNoise(stats.noise),
+        linearMean: stats.linearMean,
+        keyLinear: stats.keyLinear,
+      });
     }
     bitmap.close();
     if (variant.foregroundUrl) {
@@ -458,6 +465,7 @@ export class VirtualStudio {
         if (this.historyGen === gen) {
           this.lastBounds = bounds ?? this.lastBounds;
           this.lastCue = portraitCue(confidence, maskW, maskH) ?? this.lastCue;
+          this.armReach = handsForward(confidence, maskW, maskH) ? 1 : 0;
         }
         this.updateGrade(bitmap, confidence, maskW, maskH);
       } catch {
@@ -467,8 +475,12 @@ export class VirtualStudio {
         return;
       }
     }
-    const target = placementFor(this.features.camera ? this.lastCue : null, this.lastBounds, this.variant, this.features.camera);
-    this.placement = this.features.camera ? lerpPlacement(this.placement, target, 0.22) : target;
+    const framed = this.features.camera;
+    const hands = this.armReach > 0.5 && framed;
+    let target = placementFor(framed ? this.lastCue : null, this.lastBounds, this.variant, framed);
+    if (framed && !hands) target = { ...target, scale: Math.min(2.2, target.scale * 1.2) };
+    this.placement = framed ? lerpPlacement(this.placement, target, 0.22) : target;
+    const deskEdge = hands ? 0.835 : framed ? 0.9 : this.variant.deskEdge;
     const plate = this.plateStats.get(this.variant.id);
     let timing;
     try {
@@ -495,6 +507,15 @@ export class VirtualStudio {
         keyLift: this.keyLift,
         skinMix: this.skinMix,
         colorStrength: this.colorStrength,
+        fill: plate
+          ? [
+              plate.keyLinear[0] * this.grade[0],
+              plate.keyLinear[1] * this.grade[1],
+              plate.keyLinear[2] * this.grade[2],
+            ]
+          : [1, 1, 1],
+        armReach: hands ? 1 : 0,
+        deskEdge,
       });
     } finally {
       bitmap.close();
@@ -559,7 +580,11 @@ export class VirtualStudio {
     this.keyLift = pick.keyLift;
     this.skinMix = pick.skinMix;
     this.colorStrength = pick.colorStrength;
-    const target = gradePlate(plate.lab, plate.linearMean, pick.grade);
+    // A backlit face is matched to the window, not to the beige walls.
+    const dst = pick.backlit
+      ? { mean: linearToLab(plate.keyLinear), std: plate.lab.std, count: plate.lab.count }
+      : plate.lab;
+    const target = gradePlate(dst, plate.linearMean, pick.grade);
     const transfer = labTransfer(sample.lab, target, pick.meanClamp);
     this.labScale = lerpLab(this.labScale, transfer.scale, 0.12);
     this.labShift = lerpLab(this.labShift, transfer.shift, 0.12);

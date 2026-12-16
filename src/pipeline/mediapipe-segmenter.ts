@@ -1,5 +1,5 @@
 import { FilesetResolver, ImageSegmenter } from "@mediapipe/tasks-vision";
-import { boundsOf, confidenceToBytes, invertInPlace, keepLargestComponent, shouldInvertMask } from "./mask.ts";
+import { boundsOf, confidenceToBytes, invertInPlace, keepLargestComponent, shouldInvertMask, trimForegroundProp } from "./mask.ts";
 import type { MatteTarget, PersonSegmenter, SegmenterStatus, SegmentResult } from "./segmenter.ts";
 
 const WASM_BASE = "/wasm";
@@ -82,6 +82,7 @@ export class MediaPipeSelfieSegmenter implements PersonSegmenter {
       if (!best) return null;
       this.applyInvert(best.data, best.width, best.height);
       keepLargestComponent(best.data, best.width, best.height);
+      trimForegroundProp(best.data, best.width, best.height);
       const bounds = boundsOf(best.data, best.width, best.height);
       const matte = target.uploadConfidence(confidenceToBytes(best.data), best.width, best.height);
       return {
