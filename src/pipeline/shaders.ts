@@ -69,12 +69,12 @@ void main() {
   col *= mix(0.74, 1.16, lit);
   if (v_uv.y > u_deskNear) {
     float down = clamp((v_uv.y - u_deskNear) / max(u_deskFace - u_deskNear, 0.001), 0.0, 1.0);
-    col *= mix(0.7, 0.48, down);
+    col *= mix(0.9, 0.74, down);
   } else {
     float along = clamp((v_uv.y - u_deskEdge) / max(u_deskNear - u_deskEdge, 0.001), 0.0, 1.0);
-    col *= mix(0.84, 1.0, along);
-    float lip = smoothstep(u_deskNear - 0.016, u_deskNear - 0.003, v_uv.y);
-    col += vec3(0.05, 0.03, 0.012) * lip * lit;
+    col *= mix(0.9, 1.0, along);
+    float lip = smoothstep(u_deskNear - 0.01, u_deskNear, v_uv.y);
+    col += vec3(0.04, 0.025, 0.01) * lip * lit;
   }
   col *= u_grade;
   fragColor = vec4(linearToSrgb(clamp(col, 0.0, 1.0)), 1.0);
@@ -426,13 +426,13 @@ void main() {
   float onFace = step(u_deskNear, v_uv.y) * step(v_uv.y, u_deskFace);
   if (onTop > 0.5) {
     float alongTop = clamp((v_uv.y - u_deskEdge) / max(u_deskNear - u_deskEdge, 0.001), 0.0, 1.0);
-    deskRgb *= mix(0.84, 1.0, alongTop);
-    float lip = smoothstep(u_deskNear - 0.016, u_deskNear - 0.003, v_uv.y);
-    deskRgb += vec3(0.05, 0.03, 0.012) * lip * deskLit;
+    deskRgb *= mix(0.9, 1.0, alongTop);
+    float lip = smoothstep(u_deskNear - 0.01, u_deskNear, v_uv.y);
+    deskRgb += vec3(0.04, 0.025, 0.01) * lip * deskLit;
   }
   if (onFace > 0.5) {
     float downFace = clamp((v_uv.y - u_deskNear) / max(u_deskFace - u_deskNear, 0.001), 0.0, 1.0);
-    deskRgb *= mix(0.7, 0.48, downFace);
+    deskRgb *= mix(0.9, 0.74, downFace);
   }
   deskRgb *= u_grade;
   float deskA = (u_furniture > 0.5 && u_deskEdge < 1.0) ? max(onTop, onFace) : 0.0;

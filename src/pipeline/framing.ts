@@ -60,10 +60,10 @@ export type DeskBand = {
   face: number;
 };
 
-/** A thin top seen almost edge-on, then a short front face. Full frame width. */
+/** A thin top seen almost edge-on, then the front face down to the frame. */
 export function deskBand(far: number): DeskBand {
-  const near = Math.min(0.97, far + 0.05);
-  const face = Math.min(0.995, near + 0.045);
+  const near = Math.min(0.985, far + 0.032);
+  const face = 1;
   return { far, near, face };
 }
 
