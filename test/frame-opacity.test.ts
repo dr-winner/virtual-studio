@@ -200,15 +200,19 @@ async function measure(page: Page, time: number): Promise<Metrics> {
     for (let y = 0; y < h; y++) if (alphaAt(col, y) > 0.35) { top = y; break; }
     const sky: [number, number, number] = [0, 0, 0];
     let sn = 0;
-    for (let y = Math.max(0, top - 36); y < Math.max(0, top - 12); y++) {
-      for (let x = col - 30; x < col + 30; x++) {
-        if (alphaAt(x, y) > 0.05) continue;
-        const i = (y * w + x) * 4;
-        sky[0] += (color[i] ?? 0) - (plate[i] ?? 0);
-        sky[1] += (color[i + 1] ?? 0) - (plate[i + 1] ?? 0);
-        sky[2] += (color[i + 2] ?? 0) - (plate[i + 2] ?? 0);
-        sn++;
-      }
+    const take = (x: number, y: number) => {
+      if (x < 8 || y < 8 || x >= w - 8 || y >= h - 8) return;
+      if (alphaAt(x, y) > 0.02) return;
+      const i = (y * w + x) * 4;
+      sky[0] += (color[i] ?? 0) - (plate[i] ?? 0);
+      sky[1] += (color[i + 1] ?? 0) - (plate[i + 1] ?? 0);
+      sky[2] += (color[i + 2] ?? 0) - (plate[i + 2] ?? 0);
+      sn++;
+    };
+    // A larger webcam head leaves little glass directly above the hair.
+    // Sample the window beside the head, which is the plate that must stay undarkened.
+    for (let y = 48; y < 200; y += 3) {
+      for (const x of [col - 200, col + 200]) take(x, y);
     }
     return {
       interior: samples ? sum / samples : null,
