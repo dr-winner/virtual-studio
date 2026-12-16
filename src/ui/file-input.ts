@@ -34,6 +34,28 @@ export function offlineRequested(href: string): boolean {
   }
 }
 
+const FRAMES = new Set(["close", "medium", "wide"]);
+
+/** `?frame=close|medium|wide` picks the webcam distance. */
+export function frameRequested(href: string): string | null {
+  try {
+    const value = new URL(href).searchParams.get("frame");
+    if (!value || !FRAMES.has(value)) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+/** `?desk=0` frames a chest-up webcam with no desk. */
+export function deskDisabled(href: string): boolean {
+  try {
+    return new URL(href).searchParams.get("desk") === "0";
+  } catch {
+    return false;
+  }
+}
+
 const SEGMENTERS = new Set(["auto", "modnet", "mediapipe-selfie"]);
 
 /** `?segmenter=` selects the same radios the page already has. */

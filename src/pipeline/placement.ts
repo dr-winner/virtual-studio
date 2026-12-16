@@ -1,3 +1,4 @@
+import type { FrameSpec } from "./framing.ts";
 import type { Bounds, PortraitCue } from "./mask.ts";
 
 export type Placement = {
@@ -61,19 +62,29 @@ export function seatBehindDesk(
   bounds: Bounds | null,
   target: PlacementTarget & { deskEdge: number },
   enabled: boolean,
+  frame: FrameSpec | null = null,
+  sourceShoulders: number | null = null,
 ): Placement {
   if (!enabled) return { ...IDENTITY_PLACEMENT };
-  const hideY = Math.min(0.992, target.deskEdge + 0.025);
+  const deskEdge = frame?.deskFar ?? target.deskEdge;
+  const headTarget = frame?.head ?? target.targetHead;
+  const eyeTarget = frame?.eyeY ?? target.targetEyeY;
+  const hideY = deskEdge > 1 ? 0.99 : Math.min(0.992, deskEdge + 0.02);
   if (cue && cue.head > 0.04 && bounds && bounds.height > 0.05) {
     const sourceBottom = Math.min(0.999, bounds.y + bounds.height);
     const span = sourceBottom - cue.eyeY;
-    let scale = target.targetHead / cue.head;
+    let scale = headTarget / cue.head;
+    if (frame && sourceShoulders && sourceShoulders > 0.08) {
+      const byShoulder = frame.shoulders / sourceShoulders;
+      const headIf = cue.head * byShoulder;
+      scale = headIf >= 0.2 && headIf <= 0.34 ? byShoulder : clamp(byShoulder, 0.22 / cue.head, 0.32 / cue.head);
+    }
     scale = clamp(scale, HEAD_MIN / cue.head, HEAD_MAX / cue.head);
-    let targetY = target.targetEyeY;
+    let targetY = eyeTarget;
     if (span > 0.03) {
       let bottom = screenY(sourceBottom, cue.eyeY, scale, targetY);
       if (bottom < hideY) {
-        const lowestEyes = Math.min(target.deskEdge - 0.12, 0.5);
+        const lowestEyes = Math.min(deskEdge - 0.08, 0.55);
         const drop = Math.min(hideY - bottom, Math.max(0, lowestEyes - targetY));
         targetY += drop;
         bottom = screenY(sourceBottom, cue.eyeY, scale, targetY);

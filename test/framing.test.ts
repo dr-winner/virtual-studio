@@ -8,6 +8,7 @@ import {
   horizonY,
   screenXOnRay,
 } from "../src/pipeline/framing.ts";
+import { seatBehindDesk, screenY } from "../src/pipeline/placement.ts";
 import { SETS } from "../src/pipeline/sets.ts";
 
 test("the medium desk sits in the bottom of the frame, under the horizon", () => {
@@ -34,6 +35,24 @@ test("desk-space x lies on a ray through the plate horizon", () => {
   const atMid = screenXOnRay(world, (far + near) / 2, horizon);
   assert.ok(atNear > 0.62, "the ray opens toward the camera");
   assert.ok(atMid > 0.62 && atMid < atNear);
+});
+
+test("close, medium, and wide keep a webcam head, shoulders, and a hidden crop", () => {
+  const cue = { eyeX: 0.5, eyeY: 0.35, head: 0.2 };
+  const bounds = { x: 0.2, y: 0.08, width: 0.6, height: 0.88 };
+  for (const spec of Object.values(FRAME_PRESETS)) {
+    assert.ok(spec.head >= 0.22 && spec.head <= 0.3, spec.id);
+    assert.ok(spec.shoulders >= 0.45 && spec.shoulders <= 0.6, spec.id);
+    const band = 1 - spec.deskFar;
+    assert.ok(band >= 0.1 - 1e-6 && band <= 0.18 + 1e-6, `${spec.id} band ${band}`);
+    const placed = seatBehindDesk(cue, bounds, SETS[0]!, true, spec, 0.4);
+    const head = cue.head * placed.scale;
+    const shoulders = 0.4 * placed.scale;
+    assert.ok(head >= 0.2 && head <= 0.34, `${spec.id} head ${head}`);
+    assert.ok(shoulders >= 0.44 && shoulders <= 0.64, `${spec.id} shoulders ${shoulders}`);
+    const bottom = screenY(bounds.y + bounds.height, placed.anchorY, placed.scale, placed.targetY);
+    assert.ok(bottom >= spec.deskFar, `${spec.id} crop ${bottom}`);
+  }
 });
 
 test("a flat shade has no seam and a pasted band does", () => {

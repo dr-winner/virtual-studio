@@ -3,9 +3,10 @@ import { CaptureSession } from "./capture.ts";
 import { DEVICE_REPORT_MS, formatDeviceReport, type DeviceReportInput } from "./device-report.ts";
 import { displayFor, initialFailState, noteDrop, noteFailure, noteGood, noteStart, noteUserStop, type FailState, type Mode } from "./fail-closed.ts";
 import { LOOK, defaultFeatures, type RealismFeatures } from "./features.ts";
+import { DEFAULT_FRAME, FRAME_PRESETS, NO_DESK_FRAME, framePreset, type FramePreset } from "./framing.ts";
 import { labTransfer, lerpLab, type Lab, type LabStats } from "./lab.ts";
 import { chooseLight, gradePlate, linearToLab, LIGHTS, type LightChoice, type LightId } from "./light.ts";
-import { confidenceToBytes, handsForward, portraitCue, type Bounds, type PortraitCue } from "./mask.ts";
+import { confidenceToBytes, handsForward, portraitCue, shoulderSpan, type Bounds, type PortraitCue } from "./mask.ts";
 import { ProgramOutput } from "./output.ts";
 import { IDENTITY_PLACEMENT, lerpPlacement, seatBehindDesk, type Placement } from "./placement.ts";
 import { initialQuality, qualitySettings, stepQuality, type QualityClock, type QualityLevel } from "./quality.ts";
@@ -81,6 +82,9 @@ export class VirtualStudio {
   private fail: FailState = initialFailState();
   private features = defaultFeatures();
   private variant: SetVariant = SETS[0]!;
+  private frameId: FramePreset = DEFAULT_FRAME;
+  private deskOn = true;
+  private lastShoulders: number | null = null;
   private matteView = false;
   private message = "The camera stays on this machine. Nothing is uploaded.";
   private running = false;
@@ -196,6 +200,19 @@ export class VirtualStudio {
   setVariant(id: string): void {
     this.variant = setById(id);
     void this.loadPlate(this.variant);
+  }
+
+  setFrame(id: string): void {
+    this.frameId = framePreset(id);
+    this.pushDeskFrame();
+    this.emit();
+  }
+
+  /** `false` drops the desk and frames a chest-up webcam instead. */
+  setDesk(on: boolean): void {
+    this.deskOn = on;
+    this.pushDeskFrame();
+    this.emit();
   }
 
   setFeatures(partial: Partial<RealismFeatures>): void {
@@ -434,12 +451,17 @@ export class VirtualStudio {
     this.emit();
   }
 
+  private pushDeskFrame(): void {
+    const spec = this.deskOn ? FRAME_PRESETS[this.frameId] : NO_DESK_FRAME;
+    this.compositor?.setDeskFrame(spec.deskFar > 1 ? 1.02 : spec.deskFar, this.variant.woodTop);
+  }
+
   private async loadPlate(variant: SetVariant): Promise<void> {
     const response = await fetch(variant.plateUrl);
     if (!response.ok) throw new Error(`Could not load the set plate ${variant.id}`);
     const bitmap = await createImageBitmap(await response.blob());
     this.compositor?.setPlate(bitmap);
-    this.compositor?.setDeskFrame(variant.deskEdge, variant.woodTop);
+    this.pushDeskFrame();
     const stats = analyzePlate(bitmap);
     if (stats.lab && stats.linearMean && stats.keyLinear) {
       this.plateStats.set(variant.id, {
@@ -553,6 +575,7 @@ export class VirtualStudio {
         if (this.historyGen === gen) {
           this.lastBounds = bounds ?? this.lastBounds;
           this.lastCue = portraitCue(confidence, maskW, maskH) ?? this.lastCue;
+          this.lastShoulders = this.lastCue ? shoulderSpan(confidence, maskW, maskH, this.lastCue) : this.lastShoulders;
           this.armReach = handsForward(confidence, maskW, maskH) ? 1 : 0;
         }
         this.updateGrade(bitmap, confidence, maskW, maskH);
@@ -566,16 +589,24 @@ export class VirtualStudio {
     const inputW = bitmap.width;
     const inputH = bitmap.height;
     const framed = this.features.camera;
-    const hands = this.armReach > 0.5 && framed;
-    const target = seatBehindDesk(framed ? this.lastCue : null, this.lastBounds, this.variant, framed);
+    const hands = this.armReach > 0.5 && framed && this.deskOn;
+    const spec = this.deskOn ? FRAME_PRESETS[this.frameId] : NO_DESK_FRAME;
+    const target = seatBehindDesk(
+      framed ? this.lastCue : null,
+      this.lastBounds,
+      this.variant,
+      framed,
+      spec,
+      this.lastShoulders,
+    );
     this.placement = framed ? lerpPlacement(this.placement, target, this.offline ? 1 : 0.22) : target;
-    const deskEdge = this.variant.deskEdge;
+    const deskEdge = spec.deskFar;
     const plate = this.plateStats.get(this.variant.id);
     let timing;
     try {
       timing = compositor.render({
         camera: bitmap,
-        features: this.features,
+        features: { ...this.features, furniture: this.features.furniture && this.deskOn },
         placement: this.placement,
         variant: this.variant,
         labScale: this.labScale,

@@ -297,6 +297,22 @@ export function portraitCue(mask: Float32Array, w: number, h: number): PortraitC
   };
 }
 
+/** Width of the matte a little below the eyes, as a fraction of the frame. */
+export function shoulderSpan(mask: Float32Array, w: number, h: number, cue: PortraitCue): number | null {
+  const y = Math.min(h - 1, Math.max(0, Math.round((cue.eyeY + cue.head * 0.9) * h)));
+  const row = y * w;
+  let minX = w;
+  let maxX = -1;
+  for (let x = 0; x < w; x++) {
+    if ((mask[row + x] ?? 0) < 0.45) continue;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+  }
+  if (maxX < minX) return null;
+  const span = (maxX - minX + 1) / w;
+  return span > 0.05 ? span : null;
+}
+
 /**
  * True when the middle of the matte hangs below the outer sides, which is
  * forearms and hands in front of the torso. A torso that runs off the frame

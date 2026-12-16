@@ -466,8 +466,10 @@ void main() {
   vec3 outLin = fg * a + bg * (1.0 - a);
   // Hands that hang below the elbows composite over the wood. A torso that
   // simply runs off the frame stays behind the desk, with no faded duplicate.
-  float pastEdge = step(u_deskEdge, v_uv.y) * step(v_uv.y, u_deskEdge + 0.08);
-  float onWood = pastEdge * u_armReach * step(0.55, a);
+  // Forearms rest on the desk across the whole thin band. The torso outside
+  // that center stays behind the wood, so the crop is not a second body.
+  float centerArms = smoothstep(0.24, 0.38, v_uv.x) * (1.0 - smoothstep(0.62, 0.76, v_uv.x));
+  float onWood = step(u_deskEdge, v_uv.y) * u_armReach * centerArms * step(0.5, a);
   vec3 withDesk = mix(bg, deskRgb, deskA);
   vec3 armsOnWood = mix(withDesk, fg, a);
   vec3 behindDesk = mix(outLin, deskRgb, deskA);

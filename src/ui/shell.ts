@@ -2,9 +2,10 @@ import { FEATURE_CONTROLS, type RealismFeatures } from "../pipeline/features.ts"
 import { LIGHT_CHOICES, type LightChoice } from "../pipeline/light.ts";
 import { VirtualStudio, type FixtureId, type StudioStatus } from "../pipeline/pipeline.ts";
 import { SEGMENTER_CHOICES, type SegmenterChoice } from "../pipeline/segmenter.ts";
+import { FRAME_PRESETS, type FramePreset } from "../pipeline/framing.ts";
 import { SETS } from "../pipeline/sets.ts";
 import { DEVICE_REPORT_MS } from "../pipeline/device-report.ts";
-import { fileInputUrl, offlineRequested, segmenterRequested } from "./file-input.ts";
+import { deskDisabled, fileInputUrl, frameRequested, offlineRequested, segmenterRequested } from "./file-input.ts";
 
 export function mount(root: Element): void {
   root.innerHTML = `
@@ -52,6 +53,8 @@ export function mount(root: Element): void {
       <div class="variants" data-testid="segmenters"></div>
       <h2>Set</h2>
       <div class="variants" data-testid="variants"></div>
+      <h2>Frame</h2>
+      <div class="variants" data-testid="frames"></div>
       <h2>Light</h2>
       <div class="variants" data-testid="lights"></div>
       <h2>Realism</h2>
@@ -136,6 +139,20 @@ export function mount(root: Element): void {
     variants.append(label);
   }
 
+  const frames = required(root, "[data-testid=frames]");
+  for (const spec of Object.values(FRAME_PRESETS)) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "frame";
+    input.value = spec.id;
+    input.checked = spec.id === "medium";
+    input.dataset.testid = `frame-${spec.id}`;
+    input.addEventListener("change", () => studio.setFrame(spec.id satisfies FramePreset));
+    label.append(input, document.createTextNode(spec.id));
+    frames.append(label);
+  }
+
   const checks = required(root, "[data-testid=checks]");
   for (const feature of FEATURE_CONTROLS) {
     const label = document.createElement("label");
@@ -166,6 +183,9 @@ export function mount(root: Element): void {
   const requested = fileInputUrl(window.location.href);
   const rejectedInput = !requested && new URL(window.location.href).searchParams.has("input");
   if (offlineRequested(window.location.href)) studio.setOffline(true);
+  if (deskDisabled(window.location.href)) studio.setDesk(false);
+  const frame = frameRequested(window.location.href);
+  if (frame) studio.setFrame(frame);
   const segmenter = segmenterRequested(window.location.href);
   if (segmenter === "auto" || segmenter === "modnet" || segmenter === "mediapipe-selfie") {
     studio.preferSegmenter(segmenter);
