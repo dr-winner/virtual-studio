@@ -131,6 +131,8 @@ No owner webcam was available. Both clips are under the [Mixkit Stock Video Free
 | `public/fixtures/mixkit-4834-desk.mp4` | [Therapist in his office talking to the camera](https://mixkit.co/free-stock-video/therapist-in-his-office-talking-to-the-camera-4834/) (Mixkit 4834) | Seated, long hair, white coat, natural light. 1280×720, 30 fps. SHA256 `ef7a843d8122ef6c147eca5e8b6ca3be5c8f42bca1d06ed922c966c635a9f9ee` |
 | `public/fixtures/mixkit-10457-call.mp4` | [Guy facing in the middle of a video call](https://mixkit.co/free-stock-video/guy-facing-in-the-middle-of-a-video-call-on-10457/) (Mixkit 10457) | Backlit by a window, different complexion. 24 fps. SHA256 `f1cb173bd7303335a4df5a307495d8c31189429bcfbe0a090678faa79345fa57` |
 
+The two mp4s are not in this commit's tree, so a hosted pack can stay under 50 MB with the models and wasm included. They remain in the history at `0cc17b3`. Copy them back into `public/fixtures` for local test clips; that path is gitignored. The hosted page uses the camera.
+
 Two clips is a narrow test. Hair against the bright window in 10457 is the harder edge.
 
 ## Plates

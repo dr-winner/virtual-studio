@@ -24,6 +24,8 @@ Key light, shadow offset, and rim color for each view are in `src/pipeline/sets.
 
 [Mixkit Stock Video Free License](https://mixkit.co/license/#videoFree). Commercial use is allowed. Attribution is not required. The clips must not be resold as stock footage.
 
+The mp4s are gitignored and are not in this commit's tree. They remain in the history at `0cc17b3`.
+
 - Mixkit 4834, [Therapist in his office talking to the camera](https://mixkit.co/free-stock-video/therapist-in-his-office-talking-to-the-camera-4834/). File `public/fixtures/mixkit-4834-desk.mp4`. SHA256 `ef7a843d8122ef6c147eca5e8b6ca3be5c8f42bca1d06ed922c966c635a9f9ee`.
 - Mixkit 10457, [Guy facing in the middle of a video call](https://mixkit.co/free-stock-video/guy-facing-in-the-middle-of-a-video-call-on-10457/). File `public/fixtures/mixkit-10457-call.mp4`. SHA256 `f1cb173bd7303335a4df5a307495d8c31189429bcfbe0a090678faa79345fa57`.
 

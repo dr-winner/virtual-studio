@@ -66,7 +66,11 @@ export class CaptureSession {
       await video.play();
       this.scheduleFile(this.pumpToken);
     } catch (error) {
+      const unavailable = this.video?.error != null;
       this.close();
+      if (unavailable) {
+        throw new Error("That clip is not on this page. Start the camera, or open ?input= with a video served from this origin.");
+      }
       throw error;
     }
   }
