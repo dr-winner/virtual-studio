@@ -445,10 +445,19 @@ export class VirtualStudio {
     this.compositor.resize(settings.drawWidth, settings.drawHeight);
     if (!this.segmenter) await this.engageChoice(this.segmenterChoice);
     else if (!this.segmenter.getStatus().ready) await this.segmenter.load();
+    await this.loadWood();
     await this.loadPlate(this.variant);
     this.compositor.setGrade(this.grade);
     this.compositor.drawPlate();
     this.emit();
+  }
+
+  private async loadWood(): Promise<void> {
+    const response = await fetch("/sets/desk-wood.jpg");
+    if (!response.ok) throw new Error("Could not load the desk wood");
+    const bitmap = await createImageBitmap(await response.blob());
+    this.compositor?.setWood(bitmap);
+    bitmap.close();
   }
 
   private pushDeskFrame(): void {
@@ -472,15 +481,6 @@ export class VirtualStudio {
       });
     }
     bitmap.close();
-    if (variant.foregroundUrl) {
-      const fg = await fetch(variant.foregroundUrl);
-      if (!fg.ok) throw new Error(`Could not load the set furniture ${variant.id}`);
-      const fgBitmap = await createImageBitmap(await fg.blob());
-      this.compositor?.setForeground(fgBitmap);
-      fgBitmap.close();
-    } else {
-      this.compositor?.setForeground(null);
-    }
     if (this.running) this.resetHistory = true;
     else this.compositor?.drawPlate();
     this.emit();

@@ -11,7 +11,9 @@ Hashes for every vendored file are in `SHA256SUMS`. `npm install` runs `scripts/
 | `public/sets/loft-window.jpg` | Window behind the desk. SHA256 `8b7c5508b64f1fc7a024584f453850d2880a8702283bdd57ceb26024a7923563` |
 | `public/sets/loft-wall.jpg` | Same seat, yawed toward the side wall. SHA256 `e4c1781ec100daecf2e0311a5446feefd1c40ec6f1ce9fe9e01c6d82d7448111` |
 
-The page draws the desk in the compositor: a thin top and a short front face, full frame width, with grain that converges on the plate's horizon and a gradient from that set's key light. The PNG desks below are the earlier Cycles renders of [WoodenTable_01](https://polyhaven.com/a/WoodenTable_01) from Poly Haven, CC0, lit by the 2k `story_studio_01` HDR in Blender 4.0 Cycles (96 samples, AgX, transparent film). They are not sampled at runtime. The blend and the HDR are not in the repo.
+The desk wood is [Wood Table 001](https://polyhaven.com/a/wood_table_001), photography by Dimitrios Savva and processing by Rico Cilliers, [Poly Haven](https://polyhaven.com/), CC0. File `public/sets/desk-wood.jpg` is the 1k diffuse JPG, downloaded 2026-12-16. The compositor samples one span of it across the frame, desaturates it toward the plate's white balance, and lays a continuous key-light gradient on top. The contact darkening is a blurred matte, not a hard rectangle.
+
+The PNG desks below are the earlier Cycles renders of [WoodenTable_01](https://polyhaven.com/a/WoodenTable_01) from Poly Haven, CC0, lit by the 2k `story_studio_01` HDR in Blender 4.0 Cycles (96 samples, AgX, transparent film). They are not sampled at runtime. The blend and the HDR are not in the repo.
 
 | layer | SHA256 |
 | --- | --- |

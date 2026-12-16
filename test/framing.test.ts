@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  contactShade,
   deskBand,
   deskPlaneX,
   deskShade,
@@ -63,6 +64,15 @@ test("the procedural desk shade has no vertical seam", () => {
   const y = (far + near) / 2;
   const columns = Array.from({ length: 64 }, (_, i) => deskShade((i + 0.5) / 64, y, horizon, far, near));
   assert.equal(hasVerticalSeam(columns), false);
+});
+
+test("a feathered contact shadow is not a rectangle", () => {
+  const hard = [0, 0, 0, 0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0, 0, 0, 0];
+  assert.equal(hasVerticalSeam(hard, 4, 0.2), true);
+  const soft = Array.from({ length: 24 }, (_, i) => contactShade(i / 23, 0.15));
+  assert.equal(hasVerticalSeam(soft), false);
+  assert.ok(contactShade(1, 0) <= 0.22);
+  assert.ok(contactShade(0.1, 0) === 0);
 });
 
 test("a flat shade has no seam and a pasted band does", () => {

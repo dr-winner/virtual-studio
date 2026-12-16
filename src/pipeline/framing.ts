@@ -101,6 +101,15 @@ export function hasVerticalSeam(columns: number[], minRun = 6, delta = 0.045): b
   return false;
 }
 
+/**
+ * Soft contact darkening. `body` is a blurred matte, so the shade feathers
+ * past the silhouette instead of cutting a rectangle.
+ */
+export function contactShade(body: number, along: number): number {
+  const t = body <= 0.2 ? 0 : body >= 0.75 ? 1 : (body - 0.2) / 0.55;
+  return t * Math.exp(-along * 2.4) * 0.22;
+}
+
 /** Procedural desk shade, 0–1, shared with the compositor. No tiled photo. */
 export function deskShade(screenX: number, screenY: number, horizon: number, far: number, near: number): number {
   const worldX = deskPlaneX(screenX, screenY, horizon);

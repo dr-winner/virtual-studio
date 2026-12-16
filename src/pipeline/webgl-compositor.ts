@@ -97,6 +97,7 @@ export class WebGL2Compositor {
   private horizon = 0.28;
   private keyDir: [number, number] = [0.2, -0.6];
   private wood: [number, number, number] = [0.42, 0.24, 0.11];
+  private woodTex: WebGLTexture | null = null;
   private timer: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null = null;
   private pendingQuery: WebGLQuery | null = null;
   private timerOpen = false;
@@ -165,6 +166,17 @@ export class WebGL2Compositor {
     this.reblurPlate();
   }
 
+  setWood(bitmap: ImageBitmap): void {
+    const gl = this.gl;
+    if (!this.woodTex) this.woodTex = this.emptyTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.woodTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+  }
+
   setForeground(bitmap: ImageBitmap | null): void {
     const gl = this.gl;
     if (!bitmap) {
@@ -230,6 +242,10 @@ export class WebGL2Compositor {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(this.fgProg.program);
+      this.bind(0, this.woodTex ?? this.clearTex);
+      this.bind(1, this.plateTex);
+      gl.uniform1i(this.fgProg.loc.u_woodTex ?? null, 0);
+      gl.uniform1i(this.fgProg.loc.u_plate ?? null, 1);
       gl.uniform3f(this.fgProg.loc.u_grade ?? null, this.grade[0], this.grade[1], this.grade[2]);
       gl.uniform3f(this.fgProg.loc.u_wood ?? null, this.wood[0], this.wood[1], this.wood[2]);
       gl.uniform2f(this.fgProg.loc.u_keyDir ?? null, this.keyDir[0], this.keyDir[1]);
@@ -335,13 +351,13 @@ export class WebGL2Compositor {
     this.bind(2, this.plateTex!);
     this.bind(3, this.plateBlur!.tex);
     this.bind(4, this.shadowA!.tex);
-    this.bind(5, this.hasFg && this.fgTex ? this.fgTex : this.clearTex);
+    this.bind(5, this.woodTex ?? this.clearTex);
     gl.uniform1i(prog.loc.u_camera ?? null, 0);
     gl.uniform1i(prog.loc.u_alpha ?? null, 1);
     gl.uniform1i(prog.loc.u_plate ?? null, 2);
     gl.uniform1i(prog.loc.u_plateBlur ?? null, 3);
     gl.uniform1i(prog.loc.u_shadow ?? null, 4);
-    gl.uniform1i(prog.loc.u_fg ?? null, 5);
+    gl.uniform1i(prog.loc.u_woodTex ?? null, 5);
     this.placementUniforms(prog, frame);
     gl.uniform2f(prog.loc.u_texel ?? null, 1 / this.drawW, 1 / this.drawH);
     gl.uniform2f(prog.loc.u_camTexel ?? null, 1 / this.camW, 1 / this.camH);
