@@ -105,6 +105,21 @@ export function hasVerticalSeam(columns: number[], minRun = 6, delta = 0.045): b
  * Soft contact darkening. `body` is a blurred matte, so the shade feathers
  * past the silhouette instead of cutting a rectangle.
  */
+/** How much brighter or more saturated an edge band is than the interior. */
+export function edgeHalo(
+  edgeLuma: number,
+  edgeSat: number,
+  interiorLuma: number,
+  interiorSat: number,
+): { luma: number; sat: number } {
+  return { luma: edgeLuma - interiorLuma, sat: edgeSat - interiorSat };
+}
+
+/** A light fringe or a coloured rim in the hair band. */
+export function haloFlag(halo: { luma: number; sat: number }): boolean {
+  return halo.luma > 0.12 || halo.sat > 0.15;
+}
+
 export function contactShade(body: number, along: number): number {
   const t = body <= 0.2 ? 0 : body >= 0.75 ? 1 : (body - 0.2) / 0.55;
   return t * Math.exp(-along * 2.4) * 0.22;

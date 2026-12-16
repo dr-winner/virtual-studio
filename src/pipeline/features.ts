@@ -48,8 +48,8 @@ export const FEATURE_CONTROLS: { key: keyof RealismFeatures; label: string }[] =
 /** Partial grade. Skin is protected again in the shader, and these clamps keep the plate from repainting the person. */
 export const LOOK = {
   colorStrength: 0.42,
-  wrapStrength: 0.16,
-  rimStrength: 0.22,
+  wrapStrength: 0.06,
+  rimStrength: 0.06,
   shadowStrength: 0.48,
   contactStrength: 0.34,
 };

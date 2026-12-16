@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   contactShade,
+  edgeHalo,
+  haloFlag,
   deskBand,
   deskPlaneX,
   deskShade,
@@ -64,6 +66,15 @@ test("the procedural desk shade has no vertical seam", () => {
   const y = (far + near) / 2;
   const columns = Array.from({ length: 64 }, (_, i) => deskShade((i + 0.5) / 64, y, horizon, far, near));
   assert.equal(hasVerticalSeam(columns), false);
+});
+
+test("a bright or coloured hair fringe is flagged and a matched edge is not", () => {
+  const fringe = edgeHalo(0.72, 0.4, 0.45, 0.12);
+  assert.equal(haloFlag(fringe), true);
+  const orange = edgeHalo(0.4, 0.42, 0.38, 0.1);
+  assert.equal(haloFlag(orange), true);
+  const quiet = edgeHalo(0.4, 0.12, 0.38, 0.1);
+  assert.equal(haloFlag(quiet), false);
 });
 
 test("a feathered contact shadow is not a rectangle", () => {

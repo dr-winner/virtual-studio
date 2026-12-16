@@ -471,8 +471,8 @@ void main() {
     edgeN = min(edgeN, texture(u_alpha, v_uv + vec2(-u_texel.x * 4.0, 0.0)).r);
     edgeN = min(edgeN, texture(u_alpha, v_uv + vec2(0.0, u_texel.y * 4.0)).r);
     float onRim = 1.0 - smoothstep(0.12, 0.6, edgeN);
-    float hot = smoothstep(0.08, 0.24, edgeY - plateY) * onRim;
-    cam = mix(cam, bg, clamp(max(max(max(outer, spillMix), offPlate * softEdge), hot), 0.0, 1.0));
+    float hot = smoothstep(0.12, 0.32, edgeY - plateY) * onRim;
+    cam = mix(cam, bg, clamp(max(outer * 0.55, max(offPlate * softEdge * 0.35, hot * 0.25)), 0.0, 0.55));
   }
 
   vec3 fg = cam;
@@ -480,9 +480,9 @@ void main() {
   float rimWide = smoothstep(0.0, 0.12, a) * (1.0 - smoothstep(0.12, 0.62, a));
   if (u_wrapStrength > 0.001) {
     vec3 screenCol = 1.0 - (1.0 - fg) * (1.0 - plateBlur);
-    float wrapMask = clamp(rim * 0.55 + rimWide * 0.25, 0.0, 1.0) * smoothstep(0.22, 0.55, a);
-    fg = mix(fg, screenCol, wrapMask * u_wrapStrength);
-    fg = mix(fg, bg, rimWide * 0.12);
+    float wrapMask = clamp(rim * 0.4, 0.0, 1.0) * smoothstep(0.35, 0.7, a);
+    float behind = clamp(dot(bg, vec3(0.2126, 0.7152, 0.0722)), 0.0, 0.45);
+    fg = mix(fg, screenCol, wrapMask * min(u_wrapStrength, 0.08) * behind);
   }
   if (u_keyLift > 0.001) {
     // A flat daylight tint. Adding the plate here stamps the mullions onto the face.
@@ -500,7 +500,14 @@ void main() {
     float fgY = dot(fg, vec3(0.2126, 0.7152, 0.0722));
     float bgY = dot(bg, vec3(0.2126, 0.7152, 0.0722));
     float notHot = 1.0 - smoothstep(0.02, 0.14, fgY - bgY);
-    fg += srgbToLinear(u_rimColor) * rim * facing * u_rimStrength * smoothstep(0.28, 0.62, a) * notHot;
+    float behindRim = clamp(bgY, 0.0, 0.35);
+    fg += srgbToLinear(u_rimColor) * rim * facing * min(u_rimStrength, 0.08) * behindRim * smoothstep(0.4, 0.75, a) * notHot;
+  }
+  // A feather pixel keeps its luminance and loses the old room's chroma.
+  if (a > 0.02 && a < 0.7) {
+    float peel = 1.0 - smoothstep(0.12, 0.62, a);
+    float yKeep = dot(fg, vec3(0.2126, 0.7152, 0.0722));
+    fg = mix(fg, vec3(yKeep), peel * 0.85);
   }
 
   vec3 outLin = fg * a + bg * (1.0 - a);
