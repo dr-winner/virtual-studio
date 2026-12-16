@@ -3,7 +3,7 @@ import { LOOK } from "./features.ts";
 import type { Placement } from "./placement.ts";
 import type { Matte } from "./segmenter.ts";
 import type { SetVariant } from "./sets.ts";
-import { BLUR_FRAG, COMPOSITE_FRAG, PLATE_FRAG, REFINE_FRAG, SHADOW_FRAG, TEMPORAL_FRAG, VERT } from "./shaders.ts";
+import { BLUR_FRAG, COMPOSITE_FRAG, FG_FRAG, PLATE_FRAG, REFINE_FRAG, SHADOW_FRAG, TEMPORAL_FRAG, VERT } from "./shaders.ts";
 
 export type CompositeFrame = {
   camera: ImageBitmap;
@@ -21,6 +21,8 @@ export type CompositeFrame = {
   showMatte: boolean;
   resetHistory: boolean;
   time: number;
+  /** Soft portrait matte. Skip the hard contrast curve so hair stays. */
+  softMatte: boolean;
 };
 
 export type CompositeTiming = { cpuMs: number; gpuMs: number | null };
@@ -53,7 +55,11 @@ export class WebGL2Compositor {
   private readonly blur: Prog;
   private readonly composite: Prog;
   private readonly plateProg: Prog;
+  private readonly fgProg: Prog;
   private plateTex: WebGLTexture | null = null;
+  private fgTex: WebGLTexture | null = null;
+  private clearTex: WebGLTexture;
+  private hasFg = false;
   private cameraTex: WebGLTexture | null = null;
   private camW = 0;
   private camH = 0;
@@ -96,6 +102,10 @@ export class WebGL2Compositor {
     this.blur = this.link(BLUR_FRAG);
     this.composite = this.link(COMPOSITE_FRAG);
     this.plateProg = this.link(PLATE_FRAG);
+    this.fgProg = this.link(FG_FRAG);
+    this.clearTex = this.emptyTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.clearTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]));
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
   }
@@ -133,6 +143,20 @@ export class WebGL2Compositor {
     this.reblurPlate();
   }
 
+  setForeground(bitmap: ImageBitmap | null): void {
+    const gl = this.gl;
+    if (!bitmap) {
+      this.hasFg = false;
+      return;
+    }
+    if (!this.fgTex) this.fgTex = this.emptyTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.fgTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+    this.hasFg = true;
+  }
+
   resize(width: number, height: number): void {
     if (width < 2 || height < 2) return;
     if (width === this.drawW && height === this.drawH && this.refined) return;
@@ -165,6 +189,16 @@ export class WebGL2Compositor {
     gl.uniform1i(this.plateProg.loc.u_plate ?? null, 0);
     this.attrib(this.plateProg.program);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
+    if (this.hasFg && this.fgTex) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(this.fgProg.program);
+      this.bind(0, this.fgTex);
+      gl.uniform1i(this.fgProg.loc.u_fg ?? null, 0);
+      this.attrib(this.fgProg.program);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.disable(gl.BLEND);
+    }
   }
 
   render(frame: CompositeFrame): CompositeTiming {
@@ -199,6 +233,7 @@ export class WebGL2Compositor {
     gl.uniform2f(prog.loc.u_matteTexel ?? null, 1 / this.matte!.w, 1 / this.matte!.h);
     this.placementUniforms(prog, frame);
     gl.uniform1i(prog.loc.u_radius ?? null, frame.features.guided ? frame.radius : 0);
+    gl.uniform1f(prog.loc.u_soft ?? null, frame.softMatte ? 1 : 0);
     this.attrib(prog.program);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
@@ -257,11 +292,13 @@ export class WebGL2Compositor {
     this.bind(2, this.plateTex!);
     this.bind(3, this.plateBlur!.tex);
     this.bind(4, this.shadowA!.tex);
+    this.bind(5, this.hasFg && this.fgTex ? this.fgTex : this.clearTex);
     gl.uniform1i(prog.loc.u_camera ?? null, 0);
     gl.uniform1i(prog.loc.u_alpha ?? null, 1);
     gl.uniform1i(prog.loc.u_plate ?? null, 2);
     gl.uniform1i(prog.loc.u_plateBlur ?? null, 3);
     gl.uniform1i(prog.loc.u_shadow ?? null, 4);
+    gl.uniform1i(prog.loc.u_fg ?? null, 5);
     this.placementUniforms(prog, frame);
     gl.uniform2f(prog.loc.u_texel ?? null, 1 / this.drawW, 1 / this.drawH);
     gl.uniform2f(prog.loc.u_camTexel ?? null, 1 / this.camW, 1 / this.camH);
@@ -282,6 +319,8 @@ export class WebGL2Compositor {
     gl.uniform1f(prog.loc.u_grainOn ?? null, on.grain ? 1 : 0);
     gl.uniform1f(prog.loc.u_matteView ?? null, frame.showMatte ? 1 : 0);
     gl.uniform1f(prog.loc.u_time ?? null, frame.time);
+    gl.uniform1f(prog.loc.u_furniture ?? null, frame.features.furniture && this.hasFg ? 1 : 0);
+    gl.uniform1f(prog.loc.u_deskEdge ?? null, frame.variant.deskEdge);
     this.attrib(prog.program);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }

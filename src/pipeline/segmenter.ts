@@ -45,15 +45,27 @@ export interface PersonSegmenter {
   readonly id: string;
   load(): Promise<void>;
   getStatus(): SegmenterStatus;
-  segment(frame: ImageBitmap, timestampMs: number, target: MatteTarget): SegmentResult | null;
+  segment(frame: ImageBitmap, timestampMs: number, target: MatteTarget): SegmentResult | null | Promise<SegmentResult | null>;
   /** Optional. Recent inference times, so a delegate can be swapped for a faster one. */
   retune?(samplesMs: number[]): Promise<void>;
   dispose(): void;
 }
 
-export type SegmenterName = "mediapipe-selfie";
+export type SegmenterName = "modnet" | "mediapipe-selfie";
 
-export async function createSegmenter(name: SegmenterName = "mediapipe-selfie"): Promise<PersonSegmenter> {
+/** MODNet is the candidate default. Swap this if the A/B frames say MediaPipe wins. */
+export const DEFAULT_SEGMENTER: SegmenterName = "modnet";
+
+export const SEGMENTER_CHOICES: { id: SegmenterName; label: string }[] = [
+  { id: "modnet", label: "MODNet" },
+  { id: "mediapipe-selfie", label: "MediaPipe" },
+];
+
+export async function createSegmenter(name: SegmenterName = DEFAULT_SEGMENTER): Promise<PersonSegmenter> {
+  if (name === "modnet") {
+    const { ModNetSegmenter } = await import("./modnet-segmenter.ts");
+    return new ModNetSegmenter();
+  }
   if (name === "mediapipe-selfie") {
     const { MediaPipeSelfieSegmenter } = await import("./mediapipe-segmenter.ts");
     return new MediaPipeSelfieSegmenter();

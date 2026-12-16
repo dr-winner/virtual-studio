@@ -9,6 +9,8 @@ export type RealismFeatures = {
   defocus: boolean;
   grain: boolean;
   camera: boolean;
+  /** Set furniture drawn in front of the person. */
+  furniture: boolean;
 };
 
 export const DEFAULT_FEATURES: RealismFeatures = {
@@ -22,6 +24,7 @@ export const DEFAULT_FEATURES: RealismFeatures = {
   defocus: true,
   grain: true,
   camera: true,
+  furniture: true,
 };
 
 export function defaultFeatures(): RealismFeatures {
@@ -39,6 +42,7 @@ export const FEATURE_CONTROLS: { key: keyof RealismFeatures; label: string }[] =
   { key: "defocus", label: "Defocus match" },
   { key: "grain", label: "Grain match" },
   { key: "camera", label: "Camera scale" },
+  { key: "furniture", label: "Set desk" },
 ];
 
 /** Partial grade. Skin is protected again in the shader, and these clamps keep the plate from repainting the person. */

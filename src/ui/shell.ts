@@ -1,5 +1,6 @@
 import { FEATURE_CONTROLS, type RealismFeatures } from "../pipeline/features.ts";
 import { VirtualStudio, type FixtureId, type StudioStatus } from "../pipeline/pipeline.ts";
+import { SEGMENTER_CHOICES, type SegmenterName } from "../pipeline/segmenter.ts";
 import { SETS } from "../pipeline/sets.ts";
 
 export function mount(root: Element): void {
@@ -38,6 +39,8 @@ export function mount(root: Element): void {
         <button type="button" data-testid="fixture-call">Test clip · window</button>
       </div>
       <p class="status" data-testid="status"></p>
+      <h2>Matte</h2>
+      <div class="variants" data-testid="segmenters"></div>
       <h2>Set</h2>
       <div class="variants" data-testid="variants"></div>
       <h2>Realism</h2>
@@ -50,7 +53,7 @@ export function mount(root: Element): void {
         <button type="button" data-testid="save-still" disabled>Save still</button>
         <button type="button" data-testid="record" disabled>Record clip</button>
       </div>
-      <p class="fine">Stills and clips come from the composited canvas. Nothing is uploaded. Wasm, the selfie model, and the plates are served from this page.</p>
+      <p class="fine">Stills and clips come from the composited canvas. Nothing is uploaded. Wasm, both matte models, and the plates are served from this page.</p>
     </aside>
   `;
 
@@ -70,6 +73,24 @@ export function mount(root: Element): void {
   const matteNode = root.querySelector("[data-testid=view-matte]");
   if (!(matteNode instanceof HTMLInputElement)) throw new Error("Missing matte toggle");
   const matte: HTMLInputElement = matteNode;
+
+  const segmenters = required(root, "[data-testid=segmenters]");
+  for (const choice of SEGMENTER_CHOICES) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "segmenter";
+    input.value = choice.id;
+    input.checked = choice.id === "modnet";
+    input.dataset.testid = choice.id === "modnet" ? "segmenter-modnet" : "segmenter-mediapipe";
+    input.addEventListener("change", () => {
+      void studio.setSegmenter(choice.id satisfies SegmenterName).catch((error: unknown) => {
+        status.textContent = error instanceof Error ? error.message : "The matte model did not load.";
+      });
+    });
+    label.append(input, document.createTextNode(choice.label));
+    segmenters.append(label);
+  }
 
   const variants = required(root, "[data-testid=variants]");
   for (const set of SETS) {
@@ -149,7 +170,10 @@ export function mount(root: Element): void {
     record.dataset.recording = next.recording ? "1" : "0";
     record.textContent = next.recording ? "Stop clip" : "Record clip";
     status.textContent = next.message;
-    text(root, "[data-testid=backend]", next.backend === "webgl2" ? `WebGL2${next.degraded ? " · CPU matte" : ""}` : "no WebGL2");
+    const matteName = next.segmenterId === "modnet" ? "MODNet" : next.segmenterId === "mediapipe-selfie" ? "MediaPipe" : next.segmenterId;
+    text(root, "[data-testid=backend]", next.backend === "webgl2" ? `WebGL2 · ${matteName}${next.degraded ? " · CPU matte" : ""}` : "no WebGL2");
+    const picked = root.querySelector(`[data-testid=${next.segmenterId === "modnet" ? "segmenter-modnet" : "segmenter-mediapipe"}]`);
+    if (picked instanceof HTMLInputElement) picked.checked = true;
     text(root, "[data-testid=fps]", next.fps.toFixed(0));
     text(root, "[data-testid=quality]", String(next.quality));
     text(root, "[data-testid=segment-ms]", next.segmentMs.toFixed(1));

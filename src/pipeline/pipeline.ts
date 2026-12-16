@@ -3,11 +3,11 @@ import { CaptureSession } from "./capture.ts";
 import { displayFor, initialFailState, noteDrop, noteFailure, noteGood, noteStart, noteUserStop, type FailState, type Mode } from "./fail-closed.ts";
 import { defaultFeatures, type RealismFeatures } from "./features.ts";
 import { labTransfer, lerpLab, type Lab, type LabStats } from "./lab.ts";
-import type { Bounds } from "./mask.ts";
+import { portraitCue, type Bounds, type PortraitCue } from "./mask.ts";
 import { ProgramOutput } from "./output.ts";
 import { IDENTITY_PLACEMENT, lerpPlacement, placementFor, type Placement } from "./placement.ts";
 import { initialQuality, qualitySettings, stepQuality, type QualityClock, type QualityLevel } from "./quality.ts";
-import { createSegmenter, type PersonSegmenter } from "./segmenter.ts";
+import { createSegmenter, DEFAULT_SEGMENTER, type PersonSegmenter, type SegmenterName } from "./segmenter.ts";
 import { setById, SETS, type SetVariant } from "./sets.ts";
 import { WebGL2Compositor } from "./webgl-compositor.ts";
 
@@ -26,6 +26,7 @@ export type StudioStatus = {
   compositeTiming: "gpu" | "cpu";
   quality: QualityLevel;
   variantId: string;
+  segmenterId: string;
   recording: boolean;
   message: string;
   matteView: boolean;
@@ -43,6 +44,8 @@ export class VirtualStudio {
   private readonly output: ProgramOutput;
   private compositor: WebGL2Compositor | null = null;
   private segmenter: PersonSegmenter | null = null;
+  private readonly segmenters = new Map<string, PersonSegmenter>();
+  private segmenterName: SegmenterName = DEFAULT_SEGMENTER;
   private readonly capture = new CaptureSession();
   private fail: FailState = initialFailState();
   private features = defaultFeatures();
@@ -57,6 +60,7 @@ export class VirtualStudio {
   private frameTimes: number[] = [];
   private segmentTick = 0;
   private lastBounds: Bounds | null = null;
+  private lastCue: PortraitCue | null = null;
   private placement: Placement = { ...IDENTITY_PLACEMENT };
   private labScale: Lab = [1, 1, 1];
   private labShift: Lab = [0, 0, 0];
@@ -75,6 +79,7 @@ export class VirtualStudio {
   private lastBitmapAt = 0;
   private lastMissAt = 0;
   private resetHistory = true;
+  private historyGen = 0;
   private recordTimer = 0;
   private readyPromise: Promise<void> | null = null;
   private readonly listeners = new Set<(status: StudioStatus) => void>();
@@ -84,7 +89,36 @@ export class VirtualStudio {
     segmenter?: PersonSegmenter,
   ) {
     this.output = new ProgramOutput(canvas);
-    if (segmenter) this.segmenter = segmenter;
+    if (segmenter) {
+      this.segmenter = segmenter;
+      this.segmenters.set(segmenter.id, segmenter);
+      if (segmenter.id === "modnet" || segmenter.id === "mediapipe-selfie") this.segmenterName = segmenter.id;
+    }
+  }
+
+  async setSegmenter(name: SegmenterName): Promise<void> {
+    await this.ensureReady();
+    if (this.segmenterName === name && this.segmenter?.getStatus().ready) return;
+    const previousName = this.segmenterName;
+    const previous = this.segmenter;
+    this.message = "Loading the matte model…";
+    this.emit();
+    try {
+      const next = await this.loadSegmenter(name);
+      this.segmenter = next;
+      this.segmenterName = name;
+      this.resetHistory = true;
+      this.historyGen++;
+      this.lastCue = null;
+      this.askedRetune = false;
+      this.segmentSamples = [];
+      this.message = "";
+    } catch (error) {
+      this.segmenter = previous;
+      this.segmenterName = previousName;
+      this.message = error instanceof Error ? error.message : "The matte model did not load.";
+    }
+    this.emit();
   }
 
   subscribe(listener: (status: StudioStatus) => void): () => void {
@@ -167,7 +201,9 @@ export class VirtualStudio {
     this.running = false;
     if (this.raf) cancelAnimationFrame(this.raf);
     this.capture.close();
-    this.segmenter?.dispose();
+    for (const segmenter of this.segmenters.values()) segmenter.dispose();
+    this.segmenters.clear();
+    this.segmenter = null;
   }
 
   private async begin(open: () => Promise<void>, preparing: string): Promise<void> {
@@ -218,13 +254,26 @@ export class VirtualStudio {
     await this.readyPromise;
   }
 
+  private async loadSegmenter(name: SegmenterName): Promise<PersonSegmenter> {
+    const existing = this.segmenters.get(name);
+    if (existing) {
+      if (!existing.getStatus().ready) await existing.load();
+      return existing;
+    }
+    const created = await createSegmenter(name);
+    await created.load();
+    this.segmenters.set(name, created);
+    return created;
+  }
+
   private async boot(): Promise<void> {
     this.compositor = new WebGL2Compositor(this.canvas);
     this.quality = initialQuality(performance.now());
     const settings = qualitySettings(this.quality.level);
     this.compositor.resize(settings.drawWidth, settings.drawHeight);
-    if (!this.segmenter) this.segmenter = await createSegmenter("mediapipe-selfie");
-    await Promise.all([this.segmenter.load(), this.loadPlate(this.variant)]);
+    if (!this.segmenter) this.segmenter = await this.loadSegmenter(this.segmenterName);
+    else if (!this.segmenter.getStatus().ready) await this.segmenter.load();
+    await this.loadPlate(this.variant);
     this.compositor.drawPlate();
     this.emit();
   }
@@ -237,6 +286,15 @@ export class VirtualStudio {
     const stats = analyzePlate(bitmap);
     if (stats.lab) this.plateStats.set(variant.id, { lab: stats.lab, noise: clampNoise(stats.noise) });
     bitmap.close();
+    if (variant.foregroundUrl) {
+      const fg = await fetch(variant.foregroundUrl);
+      if (!fg.ok) throw new Error(`Could not load the set furniture ${variant.id}`);
+      const fgBitmap = await createImageBitmap(await fg.blob());
+      this.compositor?.setForeground(fgBitmap);
+      fgBitmap.close();
+    } else {
+      this.compositor?.setForeground(null);
+    }
     if (this.running) this.resetHistory = true;
     else this.compositor?.drawPlate();
     this.emit();
@@ -265,6 +323,7 @@ export class VirtualStudio {
     if (compositor && settings.drawWidth) {
       compositor.resize(settings.drawWidth, settings.drawHeight);
     }
+    const gen = this.historyGen;
     const bitmap = await this.capture.take();
     if (!bitmap) {
       if (now - this.lastBitmapAt > 700 && now - this.lastMissAt > 700) {
@@ -288,7 +347,7 @@ export class VirtualStudio {
         return;
       }
       try {
-        const result = segmenter.segment(bitmap, now, compositor);
+        const result = await segmenter.segment(bitmap, now, compositor);
         if (!result) {
           bitmap.close();
           this.fail = noteDrop(this.fail, now);
@@ -297,7 +356,10 @@ export class VirtualStudio {
         }
         inferenceMs = result.inferenceMs;
         this.lastSegmentMs = inferenceMs;
-        this.lastBounds = result.bounds ?? this.lastBounds;
+        if (this.historyGen === gen) {
+          this.lastBounds = result.bounds ?? this.lastBounds;
+          this.lastCue = portraitCue(result.confidence, result.maskWidth, result.maskHeight) ?? this.lastCue;
+        }
         this.updateGrade(bitmap, result.confidence, result.maskWidth, result.maskHeight);
       } catch {
         bitmap.close();
@@ -306,7 +368,7 @@ export class VirtualStudio {
         return;
       }
     }
-    const target = placementFor(this.lastBounds, this.variant, this.features.camera);
+    const target = placementFor(this.features.camera ? this.lastCue : null, this.lastBounds, this.variant, this.features.camera);
     this.placement = this.features.camera ? lerpPlacement(this.placement, target, 0.22) : target;
     const plate = this.plateStats.get(this.variant.id);
     let timing;
@@ -321,17 +383,18 @@ export class VirtualStudio {
         defocus: plate ? this.defocus : 0.22,
         grainFg: this.personNoise,
         grainPlate: plate?.noise ?? 0.012,
-        radius: settings.bilateralRadius,
+        radius: segmenter.id === "modnet" ? Math.min(settings.bilateralRadius, 2) : settings.bilateralRadius,
         shadowPasses: settings.shadowPasses,
         dt,
         showMatte: this.matteView,
         resetHistory: this.resetHistory,
         time: now / 1000,
+        softMatte: segmenter.id === "modnet",
       });
     } finally {
       bitmap.close();
     }
-    this.resetHistory = false;
+    if (this.historyGen === gen) this.resetHistory = false;
     this.fail = noteGood(this.fail);
     this.lastCompositeMs = timing.gpuMs ?? timing.cpuMs;
     this.compositeTiming = timing.gpuMs !== null ? "gpu" : "cpu";
@@ -415,6 +478,7 @@ export class VirtualStudio {
       compositeTiming: this.compositeTiming,
       quality: this.quality.level,
       variantId: this.variant.id,
+      segmenterId: this.segmenterName,
       recording: this.output.recording,
       message: this.message,
       matteView: this.matteView,

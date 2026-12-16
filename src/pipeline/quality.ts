@@ -10,10 +10,12 @@ export type QualitySettings = {
   targetFps: number;
 };
 
+// Adaptation sheds segment rate and filter cost. The plate stays 1280×720:
+// a smaller picture hides the edge problems this pass is trying to see.
 const PRESETS: Record<QualityLevel, Omit<QualitySettings, "level">> = {
   2: { segmentEvery: 1, bilateralRadius: 4, shadowPasses: 2, drawWidth: 1280, drawHeight: 720, targetFps: 30 },
-  1: { segmentEvery: 2, bilateralRadius: 2, shadowPasses: 1, drawWidth: 960, drawHeight: 540, targetFps: 30 },
-  0: { segmentEvery: 3, bilateralRadius: 2, shadowPasses: 1, drawWidth: 854, drawHeight: 480, targetFps: 24 },
+  1: { segmentEvery: 2, bilateralRadius: 3, shadowPasses: 1, drawWidth: 1280, drawHeight: 720, targetFps: 30 },
+  0: { segmentEvery: 3, bilateralRadius: 2, shadowPasses: 1, drawWidth: 1280, drawHeight: 720, targetFps: 24 },
 };
 
 export function qualitySettings(level: QualityLevel): QualitySettings {

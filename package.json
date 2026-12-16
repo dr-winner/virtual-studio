@@ -11,7 +11,8 @@
     "postinstall": "node scripts/verify-pins.mjs"
   },
   "dependencies": {
-    "@mediapipe/tasks-vision": "1.4.0"
+    "@mediapipe/tasks-vision": "1.4.0",
+    "onnxruntime-web": "1.31.1"
   },
   "devDependencies": {
     "typescript": "5.9.3",

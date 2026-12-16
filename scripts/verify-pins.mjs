@@ -24,6 +24,19 @@ const pairs = [
   "vision_wasm_module_internal.js",
   "vision_wasm_module_internal.wasm",
 ];
+const ortPairs = [
+  ["public/ort/ort-wasm-simd-threaded.wasm", "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm"],
+  ["public/ort/ort-wasm-simd-threaded.mjs", "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs"],
+];
+for (const [vendoredRel, packedRel] of ortPairs) {
+  const a = createHash("sha256").update(readFileSync(resolve(root, vendoredRel))).digest("hex");
+  const b = createHash("sha256").update(readFileSync(resolve(root, packedRel))).digest("hex");
+  if (a !== b) {
+    console.error(`wasm drift ${vendoredRel}: public/ort does not match onnxruntime-web@1.31.1`);
+    failed++;
+  }
+}
+
 for (const name of pairs) {
   const vendored = resolve(root, "public/wasm", name);
   const packed = resolve(root, "node_modules/@mediapipe/tasks-vision/wasm", name);

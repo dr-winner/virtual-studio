@@ -18,6 +18,16 @@ void main() {
 }
 `;
 
+export const FG_FRAG = `#version 300 es
+precision highp float;
+uniform sampler2D u_fg;
+in vec2 v_uv;
+out vec4 fragColor;
+void main() {
+  fragColor = texture(u_fg, v_uv);
+}
+`;
+
 export const BLUR_FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D u_src;
@@ -52,6 +62,7 @@ uniform float u_scale;
 uniform float u_perspective;
 uniform float u_cameraMatch;
 uniform int u_radius;
+uniform float u_soft;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -70,6 +81,11 @@ vec2 sourceUv(vec2 uv) {
   );
 }
 
+float shapeAlpha(float a) {
+  if (u_soft > 0.5) return smoothstep(0.02, 0.92, a);
+  return smoothstep(0.08, 0.62, a);
+}
+
 void main() {
   vec2 suv = sourceUv(v_uv);
   if (suv.x < 0.0 || suv.y < 0.0 || suv.x > 1.0 || suv.y > 1.0) {
@@ -77,7 +93,7 @@ void main() {
     return;
   }
   if (u_radius <= 0) {
-    fragColor = vec4(textureLod(u_matte, suv, 0.0).r, 0.0, 0.0, 1.0);
+    fragColor = vec4(shapeAlpha(textureLod(u_matte, suv, 0.0).r), 0.0, 0.0, 1.0);
     return;
   }
   vec3 center = srgbToLinear(textureLod(u_camera, suv, 0.0).rgb);
@@ -103,8 +119,7 @@ void main() {
     }
   }
   float a = sumA / max(sumW, 1e-4);
-  a = smoothstep(0.08, 0.62, a);
-  fragColor = vec4(a, 0.0, 0.0, 1.0);
+  fragColor = vec4(shapeAlpha(a), 0.0, 0.0, 1.0);
 }
 `;
 
@@ -160,6 +175,7 @@ uniform sampler2D u_alpha;
 uniform sampler2D u_plate;
 uniform sampler2D u_plateBlur;
 uniform sampler2D u_shadow;
+uniform sampler2D u_fg;
 uniform vec2 u_anchor;
 uniform vec2 u_target;
 uniform vec2 u_texel;
@@ -183,6 +199,8 @@ uniform float u_plateGrain;
 uniform float u_grainOn;
 uniform float u_matteView;
 uniform float u_time;
+uniform float u_furniture;
+uniform float u_deskEdge;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -251,27 +269,35 @@ void main() {
   if (!inside) a = 0.0;
   vec3 cam = inside ? srgbToLinear(texture(u_camera, suv).rgb) : vec3(0.0);
 
-  if (u_defringe > 0.5 && a > 0.02 && a < 0.55) {
+  // Spill is the backlit rim: the edge is brighter than the hair or the coat inside it.
+  float spill = 0.0;
+  if (u_defringe > 0.5 && a > 0.012 && a < 0.9) {
     float lft = textureLod(u_alpha, v_uv + vec2(u_texel.x * 2.0, 0.0), 0.0).r;
     float rgt = textureLod(u_alpha, v_uv - vec2(u_texel.x * 2.0, 0.0), 0.0).r;
     float dn = textureLod(u_alpha, v_uv + vec2(0.0, u_texel.y * 2.0), 0.0).r;
     float up = textureLod(u_alpha, v_uv - vec2(0.0, u_texel.y * 2.0), 0.0).r;
     vec2 grad = vec2(lft - rgt, dn - up);
     float glen = length(grad);
-    if (glen > 0.01) {
+    vec3 interior = cam;
+    if (glen > 0.008) {
       vec2 inward = grad / glen;
       vec3 acc = vec3(0.0);
-      float w = 0.0;
-      for (int step = 1; step <= 3; step++) {
-        vec2 screenOff = inward * u_texel * float(step) * 8.0;
+      float wsum = 0.0;
+      for (int step = 1; step <= 4; step++) {
+        vec2 screenOff = inward * u_texel * float(step) * 7.0;
         float aa = textureLod(u_alpha, v_uv + screenOff, 0.0).r;
-        float ww = smoothstep(0.7, 0.94, aa);
+        float ww = smoothstep(0.62, 0.92, aa);
         vec2 srcOff = screenOff / max(u_scale, 0.2);
         acc += srgbToLinear(textureLod(u_camera, clamp(suv + srcOff, vec2(0.0), vec2(1.0)), 0.0).rgb) * ww;
-        w += ww;
+        wsum += ww;
       }
-      if (w > 0.001) cam = mix(cam, acc / w, 1.0 - smoothstep(0.12, 0.5, a));
+      if (wsum > 0.001) interior = acc / wsum;
     }
+    float camY = dot(cam, vec3(0.2126, 0.7152, 0.0722));
+    float inY = dot(interior, vec3(0.2126, 0.7152, 0.0722));
+    spill = smoothstep(0.045, 0.2, camY - inY);
+    float mid = smoothstep(0.14, 0.4, a) * (1.0 - smoothstep(0.55, 0.82, a));
+    cam = mix(cam, interior, mid * (1.0 - spill));
   }
 
   if (u_colorStrength > 0.001) {
@@ -296,12 +322,24 @@ void main() {
     bg *= 1.0 - clamp(sh + contact, 0.0, 0.72) * (1.0 - smoothstep(0.2, 0.85, a));
   }
 
+  // The outer fringe and a backlit rim take the plate, so the old room does not ride the hair.
+  if (u_defringe > 0.5) {
+    float outer = 1.0 - smoothstep(0.04, 0.34, a);
+    float spillMix = spill * (1.0 - smoothstep(0.32, 0.85, a));
+    float edgeY = dot(cam, vec3(0.2126, 0.7152, 0.0722));
+    float plateY = dot(bg, vec3(0.2126, 0.7152, 0.0722));
+    // A soft edge whose colour is not the plate's is still the old room, bright or dark.
+    float offPlate = smoothstep(0.05, 0.18, abs(edgeY - plateY));
+    float softEdge = 1.0 - smoothstep(0.22, 0.8, a);
+    cam = mix(cam, bg, clamp(max(max(outer, spillMix), offPlate * softEdge), 0.0, 1.0));
+  }
+
   vec3 fg = cam;
   float rim = smoothstep(0.02, 0.32, a) * (1.0 - smoothstep(0.32, 0.9, a));
   float rimWide = smoothstep(0.0, 0.12, a) * (1.0 - smoothstep(0.12, 0.62, a));
   if (u_wrapStrength > 0.001) {
     vec3 screenCol = 1.0 - (1.0 - fg) * (1.0 - plateBlur);
-    float wrapMask = clamp(rim * 0.7 + rimWide * 0.4, 0.0, 1.0);
+    float wrapMask = clamp(rim * 0.7 + rimWide * 0.4, 0.0, 1.0) * smoothstep(0.22, 0.55, a);
     fg = mix(fg, screenCol, wrapMask * u_wrapStrength);
   }
   if (u_rimStrength > 0.001) {
@@ -310,16 +348,32 @@ void main() {
     vec2 keyN = keyLen > 0.001 ? key / keyLen : vec2(0.0, -1.0);
     vec2 fromCenter = v_uv - vec2(0.5);
     float facing = clamp(dot(normalize(fromCenter + 1e-4), keyN) * 0.5 + 0.5, 0.0, 1.0);
-    fg += srgbToLinear(u_rimColor) * rim * facing * u_rimStrength;
+    fg += srgbToLinear(u_rimColor) * rim * facing * u_rimStrength * smoothstep(0.28, 0.62, a);
+  }
+
+  vec4 desk = texture(u_fg, v_uv);
+  float deskA = u_furniture > 0.5 ? desk.a : 0.0;
+  vec3 deskRgb = srgbToLinear(desk.rgb);
+  if (deskA > 0.001 && u_contactStrength > 0.001) {
+    float edge = u_deskEdge;
+    float arm = texture(u_alpha, vec2(v_uv.x, edge - 0.012)).r;
+    arm = max(arm, texture(u_alpha, vec2(v_uv.x, edge - 0.035)).r);
+    arm = max(arm, texture(u_alpha, vec2(v_uv.x - 0.03, edge - 0.02)).r);
+    arm = max(arm, texture(u_alpha, vec2(v_uv.x + 0.03, edge - 0.02)).r);
+    float fall = exp(-max(v_uv.y - edge, 0.0) * 16.0);
+    float onDesk = smoothstep(edge - 0.01, edge + 0.006, v_uv.y);
+    deskRgb *= 1.0 - clamp(arm * fall * onDesk * u_contactStrength * 1.8, 0.0, 0.66);
   }
 
   vec3 outLin = fg * a + bg * (1.0 - a);
+  outLin = mix(outLin, deskRgb, deskA);
   vec3 outS = linearToSrgb(clamp(outLin, 0.0, 1.0));
   if (u_grainOn > 0.5) {
     float n = hash12(gl_FragCoord.xy + fract(u_time) * 17.0) - 0.5;
     float addFg = max(u_plateGrain - u_fgGrain, 0.0);
     float addBg = max(u_fgGrain - u_plateGrain, 0.0);
-    outS += n * (addFg * a + addBg * (1.0 - a)) * 1.7;
+    float person = a * (1.0 - deskA);
+    outS += n * (addFg * person + addBg * (1.0 - person)) * 1.7;
   }
   if (u_matteView > 0.5) outS = vec3(a);
   fragColor = vec4(clamp(outS, 0.0, 1.0), 1.0);

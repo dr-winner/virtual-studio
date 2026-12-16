@@ -31,6 +31,8 @@ Also checked in that browser session: the document contained no `<video>` elemen
 
 Not measured: a real webcam, Safari, a discrete GPU, battery, or thermal state. The browser cannot read thermals; the adapter uses frame time only.
 
+Round 2 did not re-tune those timings. Software GL on this VM is not a useful speed signal. While shooting the stills, the HUD happened to read about 1.1–2.4 s for a MODNet frame and about 0.1–0.8 s for MediaPipe on the CPU delegate, with the composite still a few tens of milliseconds. Those are observations from the screenshot session, not a benchmark.
+
 ## Architecture
 
 The program output is one canvas. Self-view, stills, and clips all come from that canvas. `canvas.captureStream()` is created in `src/pipeline/output.ts` and nowhere else.
@@ -62,8 +64,10 @@ Wasm (`public/wasm`, copied from `@mediapipe/tasks-vision@1.4.0`) and the selfie
 | level | segment | guided radius | shadow blurs | size | budget |
 | --- | --- | --- | --- | --- | --- |
 | 2 | every frame | 4 matte pixels | 2 | 1280×720 | 30 fps |
-| 1 | every 2nd | 2 | 1 | 960×540 | 30 fps |
-| 0 | every 3rd | 2 | 1 | 854×480 | 24 fps |
+| 1 | every 2nd | 3 | 1 | 1280×720 | 30 fps |
+| 0 | every 3rd | 2 | 1 | 1280×720 | 24 fps |
+
+The picture stays 1280×720 when the machine is slow. Dropping the resolution hid the edge this pass is trying to judge. MODNet’s guided radius is capped at 2 so the soft hair is not contrast-stretched.
 
 Temporal smoothing stays on if the toggle is on. A resize clears the matte history.
 
@@ -73,7 +77,7 @@ Temporal smoothing stays on if the toggle is on. A resize clears the matte histo
 
 The matte is a GPU texture on the baseline path (`kind: "webgl-texture"`, uploaded into the compositor). `kind: "image-bitmap"` is the fallback. `kind: "gpu-texture"` is reserved for a later speed path and is not consumed by the M0 compositor.
 
-The baseline is MediaPipe’s general 256² selfie segmenter (`@mediapipe/tasks-vision@1.4.0`, Apache-2.0), running in VIDEO mode with confidence masks. The GPU delegate is MediaPipe’s own WebGL2 context. Load tries that delegate, then the CPU delegate if the graph fails to start. If live frames stay slower than about 70 ms, it times the CPU delegate on a 640×360 probe and keeps whichever is faster. On this VM the live GPU path was about a second per frame, so the HUD ended on **CPU matte**.
+The default segmenter is MODNet (`public/models/modnet.onnx`, Apache-2.0), a portrait matte at a 512 short edge. The Matte radios switch to MediaPipe’s general 256² selfie segmenter (`@mediapipe/tasks-vision@1.4.0`, Apache-2.0) without restarting the camera. MediaPipe runs in VIDEO mode with confidence masks. Its GPU delegate is its own WebGL2 context. Load tries that delegate, then the CPU delegate if the graph fails to start. If live frames stay slower than about 70 ms, it times the CPU delegate on a 640×360 probe and keeps whichever is faster. On this VM the live GPU path was about a second per frame, so the HUD ends on **CPU matte** for MediaPipe. MODNet runs the pinned ONNX Runtime wasm build (`onnxruntime-web@1.31.1`, MIT) from `public/ort`.
 
 Each mask is copied out before it is closed. If the border is confident and the center is not, for several agreeing frames, the mask is inverted. A small disconnected blob (the plant in the desk clip) is dropped. The confidence values are frame-scoped and are not stored.
 
@@ -86,16 +90,16 @@ Each mask is copied out before it is closed. If the border is confident and the 
 - `bounds` of the person, or null when the matte is empty
 - `inferenceMs`
 
-MODNet is the intended swap for a true alpha matte. It is not bundled. To add it:
+MODNet is bundled and is the default, because on both test clips its matte keeps the hair and drops the real desk and laptop. MediaPipe remains the A/B. A third segmenter follows the same contract:
 
-1. Use an Apache-2.0 MODNet ONNX (the Xenova/modnet export is one) and `onnxruntime-web` (MIT). Do not use Robust Video Matting, MatAnyone, or anything under a non-commercial or GPL/AGPL license.
-2. Vendor the onnx file and the ORT wasm into `public/`, pin them in `SHA256SUMS`, and load them from this origin. The CSP blocks a CDN.
+1. Use an MIT, Apache-2.0, or BSD model. Do not use Robust Video Matting, MatAnyone, or anything under a non-commercial or GPL/AGPL license.
+2. Vendor the weights and any wasm into `public/`, pin them in `SHA256SUMS`, and load them from this origin. The CSP blocks a CDN.
 3. Run the model per frame, turn its alpha into the byte matte, and return it through the same `SegmentResult`. Preprocess in the segmenter module. Leave the camera track inside `capture.ts`.
-4. Register the id in `createSegmenter`.
+4. Register the id in `createSegmenter` and in `SEGMENTER_CHOICES`.
 
 Both models are per frame. Stability is the compositor’s job: a joint bilateral upsample of the matte, guided by the camera’s luma, then an edge-aware temporal blend (long time constant on flat regions, short one on moving edges). That is one bilateral pass in matte-pixel steps, not a multi-pass He guided filter. Radius 0 in the shader is the bilinear fallback used when the guided toggle is off.
 
-WebGPU is not a second compositor. Safari’s WebGPU path is unreliable, MediaPipe’s GPU delegate is already WebGL2, and these fullscreen passes are small next to segmentation. A later MODNet runtime can still upload a byte matte into the WebGL compositor. The `gpu-texture` matte variant is there for a runtime that already has a texture, without making WebGPU required.
+WebGPU is not a second compositor. Safari’s WebGPU path is unreliable, MediaPipe’s GPU delegate is already WebGL2, and these fullscreen passes are small next to segmentation. MODNet uploads a byte matte into the same WebGL compositor. The `gpu-texture` matte variant is there for a runtime that already has a texture, without making WebGPU required.
 
 ## Realism passes
 
@@ -103,10 +107,11 @@ All of them are toggles, default on. The composite is linear-light, then a Lab g
 
 - **Lab color transfer** toward the plate (Reinhard, clamped: L mean ±18, a/b ±8, std ratio 0.72–1.35). Shader strength is 0.52. Skin-like Lab pixels get 0.35× that. Stats are six numbers plus a noise estimate, smoothed over time, not a face template. The foreground is intentionally graded less than a full match.
 - **Light wrap and rim.** Wrap screens a blurred plate onto the silhouette. A rim tint follows the set’s key direction. Strengths are 0.34 and 0.22 so a bright window does not paint a second outline.
-- **Defringe.** Partial-alpha pixels take color from opaque pixels inward along the matte gradient. The upsample fixes the matte shape; this replaces RGB that still belongs to the old room.
-- **Contact shadow.** The alpha is squashed toward the floor line, offset away from the key, blurred, and multiplied into the plate, with a tighter darkening just outside the body. One toggle gates both.
+- **Defringe.** The outer fringe takes the plate’s colour, so leftover alpha composites plate-on-plate. A pixel that is brighter than the hair or the coat inside it (the backlit spill) does the same, out to a higher alpha. A mid band that is not spill still pulls the person’s own colour inward, so the hair is not erased. MODNet’s alpha is only gently shaped (`smoothstep` 0.02–0.92). MediaPipe keeps the harder curve.
+- **Set desk.** Each plate has a foreground layer (`public/sets/*-desk.png`) drawn after the person. It is a shaded plane in that plate’s floor and wall colour, not a photograph of a desk. It hides the lower body and, on MediaPipe, the real laptop. The arm contact darkens the desk top where the matte meets the far edge. The **Set desk** toggle turns the layer off.
+- **Contact shadow.** The alpha is squashed toward the floor line, offset away from the key, blurred, and multiplied into the plate, with a tighter darkening just outside the body. The desk contact is the same toggle, applied on the furniture.
 - **Defocus and grain.** A 48×48 high-pass estimates which side is noisier. The plate is mixed toward its blur by a clamped amount (0.14–0.62). Grain is added to the cleaner side, and the amount is clamped. Webcams and these stock clips are already noisier than the plate, so grain is not poured onto the person by default.
-- **Camera scale.** The person is anchored at the bottom center of the matte and eased toward a target height, with a little perspective. Turning the toggle off snaps back to identity. The plates are around 64–68° so a webcam-sized person sits in the room.
+- **Camera scale.** The eyes are placed on a line in the plate and the head is scaled to about a third of the frame, from the width of the matte just under the crown. A wide desk attached to the matte does not set the scale. If the head cannot be found, the fallback still fits the whole matte. Turning the toggle off snaps back to identity.
 
 Matte view shows the alpha in the program canvas. It is a diagnostic, and it is still the composite, not the camera.
 
@@ -123,17 +128,21 @@ Two clips is a narrow test. Hair against the bright window in 10457 is the harde
 
 ## Plates
 
-One loft, three locked-off views, from the CC0 equirectangular `story_studio_01` by Grzegorz Wronkowski on Poly Haven. Credits, the projection, and the evening grade are in [CREDITS.md](CREDITS.md). The living-room HDRIs with foreground furniture were rejected: a chair in front of the person cannot be occluded without depth.
+One loft, three locked-off views, from the CC0 equirectangular `story_studio_01` by Grzegorz Wronkowski on Poly Haven. Credits, the projection, and the evening grade are in [CREDITS.md](CREDITS.md). The living-room HDRIs with foreground furniture were rejected: a chair in front of the person cannot be occluded without depth. The desk in front of the person is painted from each plate’s own floor and wall (`scripts/render_foreground.py`), so it can sit in front without a depth map.
+
+## Would a stranger spot it
+
+Yes. MODNet is the default because it wins the A/B: the real laptop stays out of the loft, and the bright fringe of the old room is gone from the hair. A stranger would still spot the composite. The desk is a flat shaded plane with a hard trapezoid, the contact where the arms meet it is light, and dark hair against the loft window still has a thin contour. MediaPipe, with the same desk and the same defringe, is an obvious cutout: a thick light outline, and on the backlit clip the original window still sits in the matte.
 
 ## Ranked gaps
 
-1. **The matte is not a true alpha matte.** Hair and shoulders still carry a light fringe, and the backlit clip spills the original room into the silhouette. MODNet (above) is the swap that addresses this. Guided upsample and defringe only move a per-frame mask.
-2. **Connected foreground stays.** The desk, laptop, and hands are one component, so they come into the loft. A disconnected plant is removed. Nothing in the set can occlude the person.
-3. **Relight is a grade plus a rim**, using a hand-placed key direction. It does not recover lighting from the plate.
-4. **The contact shadow is a blurred, squashed alpha.** On the seated desk shot the matte runs to the bottom of the frame, so there is almost no floor left for it to land on.
-5. **Defocus and grain are estimates** from a tiny high-pass, then clamped. They are not a lens match.
-6. **Clothing biases the Lab stats.** The white coat pulls the grade. Skin protection and the mean clamps keep the face from being repainted, and they also keep the match partial on purpose.
-7. **Motion is only a screen-space blend.** Fast movement smears, and the segmenter does not remember the previous silhouette beyond that blend.
+1. **The desk reads as a prop.** It has the plate’s colour and it hides the real furniture, and it is still a single shaded polygon. A later pass can put a real foreground (and the mic) in the same slot.
+2. **Hair still has a contour.** On MODNet the edge carries the plate, including the backlit case, but it is a few pixels wide and it does not grow flyaway strands. MediaPipe’s outline is much wider and still holds the old room.
+3. **A bad matte frame still flashes.** One backlit frame during tuning grew a white blob behind the head before the next frame settled. The temporal blend is screen-space and short on edges, so it does not veto a bad silhouette.
+4. **Relight is a grade plus a rim**, using a hand-placed key direction. The white coat and the backlit face are not re-lit to the loft.
+5. **The arm shadow is a band of darkened desk**, sampled from the alpha just above the edge. It is not a shadow of the forearm.
+6. **Defocus and grain are estimates** from a tiny high-pass, then clamped. They are not a lens match.
+7. **Clothing biases the Lab stats.** The white coat pulls the grade. Skin protection and the mean clamps keep the face from being repainted, and they also keep the match partial on purpose.
 8. **The test set is two stock shots.** It does not stand in for glasses, motion blur, or a real webcam.
 9. **Frames are not labeled as a composite** (no C2PA or visible disclosure). That is a provenance gap for a later milestone, separate from the pixels.
 

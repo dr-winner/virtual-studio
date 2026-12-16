@@ -1,4 +1,4 @@
-import type { Bounds } from "./mask.ts";
+import type { Bounds, PortraitCue } from "./mask.ts";
 
 export type Placement = {
   scale: number;
@@ -22,16 +22,36 @@ function clamp(n: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, n));
 }
 
+export type PlacementTarget = {
+  targetEyeY: number;
+  targetHead: number;
+  targetHeight: number;
+  targetBottom: number;
+  perspective: number;
+};
+
 /**
- * Fit the matte bounds into the plate like a seated webcam shot.
- * Anchor is the bottom-center of the person; target is where that point sits.
+ * Put the eyes on the plate's eye line and size the head to the set.
+ * Without a head cue, fall back to fitting the whole matte, desk included.
  */
 export function placementFor(
+  cue: PortraitCue | null,
   bounds: Bounds | null,
-  target: { targetHeight: number; targetBottom: number; perspective: number },
+  target: PlacementTarget,
   enabled: boolean,
 ): Placement {
-  if (!enabled || !bounds || bounds.height < 0.05) return { ...IDENTITY_PLACEMENT };
+  if (!enabled) return { ...IDENTITY_PLACEMENT };
+  if (cue && cue.head > 0.04) {
+    return {
+      scale: clamp(target.targetHead / cue.head, 0.45, 2.2),
+      anchorX: cue.eyeX,
+      anchorY: cue.eyeY,
+      targetX: 0.5,
+      targetY: target.targetEyeY,
+      perspective: target.perspective,
+    };
+  }
+  if (!bounds || bounds.height < 0.05) return { ...IDENTITY_PLACEMENT };
   return {
     scale: clamp(target.targetHeight / bounds.height, 0.75, 1.9),
     anchorX: bounds.x + bounds.width / 2,

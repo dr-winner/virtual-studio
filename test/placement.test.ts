@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boundsOf, keepLargestComponent, shouldInvertMask } from "../src/pipeline/mask.ts";
+import { boundsOf, keepLargestComponent, portraitCue, shouldInvertMask } from "../src/pipeline/mask.ts";
 import { IDENTITY_PLACEMENT, placementFor } from "../src/pipeline/placement.ts";
 
 test("bounds and invert follow a centered person", () => {
@@ -36,13 +36,34 @@ test("a disconnected blob is removed and the soft edge of the person stays", () 
   assert.ok(mask[12 * w + 9]! > 0.1);
 });
 
+const framing = { targetHeight: 0.9, targetBottom: 1, perspective: 0.04, targetEyeY: 0.4, targetHead: 0.36 };
+
 test("camera match off is identity, on scales to the target height", () => {
   const bounds = { x: 0.2, y: 0.1, width: 0.4, height: 0.5 };
-  const off = placementFor(bounds, { targetHeight: 0.9, targetBottom: 1, perspective: 0.04 }, false);
+  const off = placementFor(null, bounds, framing, false);
   assert.deepEqual(off, IDENTITY_PLACEMENT);
-  const on = placementFor(bounds, { targetHeight: 0.9, targetBottom: 1, perspective: 0.04 }, true);
+  const on = placementFor(null, bounds, framing, true);
   assert.equal(on.scale, 1.8);
   assert.equal(on.anchorX, 0.4);
   assert.equal(on.anchorY, 0.6);
   assert.equal(on.targetY, 1);
+});
+
+test("eye line framing uses the head, not a wide desk in the matte", () => {
+  const w = 40;
+  const h = 40;
+  const mask = new Float32Array(w * h);
+  for (let y = 4; y < 16; y++) {
+    for (let x = 16; x < 24; x++) mask[y * w + x] = 0.9;
+  }
+  for (let y = 28; y < 38; y++) {
+    for (let x = 4; x < 36; x++) mask[y * w + x] = 0.9;
+  }
+  const cue = portraitCue(mask, w, h);
+  assert.ok(cue);
+  assert.ok(cue.head < 0.45, `head ${cue.head} should ignore the desk`);
+  assert.ok(Math.abs(cue.eyeX - 0.5) < 0.08);
+  const placed = placementFor(cue, { x: 0.1, y: 0.1, width: 0.8, height: 0.85 }, framing, true);
+  assert.equal(placed.targetY, framing.targetEyeY);
+  assert.ok(placed.scale < 2.2);
 });

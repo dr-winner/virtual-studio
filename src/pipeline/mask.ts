@@ -145,6 +145,68 @@ export function boundsOf(mask: Float32Array, w: number, h: number, threshold = 0
   };
 }
 
+export type PortraitCue = {
+  /** Eye line, 0–1, x right, y down. */
+  eyeX: number;
+  eyeY: number;
+  /** Head height as a fraction of the frame. */
+  head: number;
+};
+
+/**
+ * Head scale and eye line from the width profile under the crown.
+ * A desk attached to the matte is wider and lower, so it does not set the scale.
+ */
+export function portraitCue(mask: Float32Array, w: number, h: number): PortraitCue | null {
+  const threshold = 0.35;
+  const widths = new Int32Array(h);
+  let top = -1;
+  for (let y = 0; y < h; y++) {
+    let minX = w;
+    let maxX = -1;
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      if ((mask[row + x] ?? 0) >= threshold) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+    }
+    if (maxX >= 0) {
+      widths[y] = maxX - minX + 1;
+      if (top < 0 && widths[y]! > w * 0.015) top = y;
+    }
+  }
+  if (top < 0) return null;
+  const band0 = Math.min(h - 1, top + Math.max(1, Math.round(h * 0.03)));
+  const band1 = Math.min(h - 1, top + Math.max(band0 - top + 1, Math.round(h * 0.14)));
+  const samples: number[] = [];
+  for (let y = band0; y <= band1; y++) {
+    const width = widths[y] ?? 0;
+    if (width > 0) samples.push(width);
+  }
+  if (samples.length < 1) return null;
+  samples.sort((a, b) => a - b);
+  const headW = samples[Math.floor(samples.length / 2)] ?? 0;
+  if (headW < 4) return null;
+  const headPx = Math.min(h * 0.62, Math.max(h * 0.08, headW * 1.35));
+  const eyeRow = Math.min(h - 1, Math.max(0, top + Math.round(headPx * 0.42)));
+  const row = eyeRow * w;
+  let sum = 0;
+  let n = 0;
+  for (let x = 0; x < w; x++) {
+    if ((mask[row + x] ?? 0) >= threshold) {
+      sum += x;
+      n++;
+    }
+  }
+  if (n < 2) return null;
+  return {
+    eyeX: (sum / n + 0.5) / w,
+    eyeY: (eyeRow + 0.5) / h,
+    head: headPx / h,
+  };
+}
+
 export function confidenceToBytes(mask: Float32Array): Uint8Array {
   const bytes = new Uint8Array(mask.length);
   for (let i = 0; i < mask.length; i++) {

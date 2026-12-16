@@ -11,8 +11,16 @@ export type SetVariant = {
   squash: number;
   targetHeight: number;
   targetBottom: number;
+  /** Eye line in the plate, y down. */
+  targetEyeY: number;
+  /** Head height as a fraction of the frame. */
+  targetHead: number;
   perspective: number;
   fovDeg: number;
+  /** Opaque furniture drawn in front of the person. */
+  foregroundUrl: string;
+  /** Far edge of that furniture, y down. Arms meet the desk here. */
+  deskEdge: number;
 };
 
 /**
@@ -31,8 +39,12 @@ export const SETS: SetVariant[] = [
     squash: 0.26,
     targetHeight: 0.9,
     targetBottom: 1.01,
+    targetEyeY: 0.35,
+    targetHead: 0.33,
     perspective: 0.045,
     fovDeg: 68,
+    foregroundUrl: "/sets/loft-window-desk.png",
+    deskEdge: 0.76,
   },
   {
     id: "loft-wall",
@@ -45,8 +57,12 @@ export const SETS: SetVariant[] = [
     squash: 0.26,
     targetHeight: 0.9,
     targetBottom: 1.01,
+    targetEyeY: 0.35,
+    targetHead: 0.33,
     perspective: 0.04,
     fovDeg: 64,
+    foregroundUrl: "/sets/loft-wall-desk.png",
+    deskEdge: 0.76,
   },
   {
     id: "loft-evening",
@@ -59,8 +75,12 @@ export const SETS: SetVariant[] = [
     squash: 0.26,
     targetHeight: 0.9,
     targetBottom: 1.01,
+    targetEyeY: 0.35,
+    targetHead: 0.33,
     perspective: 0.045,
     fovDeg: 68,
+    foregroundUrl: "/sets/loft-evening-desk.png",
+    deskEdge: 0.76,
   },
 ];
 
