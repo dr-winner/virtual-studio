@@ -153,11 +153,8 @@ export function mount(root: Element): void {
   desk.addEventListener("click", () => run(() => studio.startFixture("desk" satisfies FixtureId)));
   call.addEventListener("click", () => run(() => studio.startFixture("call")));
   const requested = fileInputUrl(window.location.href);
-  if (requested) {
-    run(() => studio.startFile(requested));
-  } else if (new URL(window.location.href).searchParams.has("input")) {
-    status.textContent = "The input has to be a video on this same origin, for example ?input=/fixtures/mixkit-4834-desk.mp4";
-  }
+  const rejectedInput = !requested && new URL(window.location.href).searchParams.has("input");
+  if (requested) run(() => studio.startFile(requested));
   stop.addEventListener("click", () => studio.stop());
   matte.addEventListener("change", () => studio.setMatteView(matte.checked));
   still.addEventListener("click", () => {
@@ -194,7 +191,10 @@ export function mount(root: Element): void {
     record.disabled = !live && !next.recording;
     record.dataset.recording = next.recording ? "1" : "0";
     record.textContent = next.recording ? "Stop clip" : "Record clip";
-    status.textContent = next.message;
+    status.textContent =
+      rejectedInput && next.mode === "idle"
+        ? "The input has to be a video on this same origin, for example ?input=/fixtures/mixkit-4834-desk.mp4"
+        : next.message;
     const matteName = next.segmenterId === "modnet" ? "MODNet" : next.segmenterId === "mediapipe-selfie" ? "MediaPipe" : "matte";
     const mode = next.segmenterChoice === "auto" ? "Auto · " : "";
     const fell = next.fellBack ? " · fell back" : "";
