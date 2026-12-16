@@ -1,6 +1,7 @@
 import { FEATURE_CONTROLS, type RealismFeatures } from "../pipeline/features.ts";
+import { LIGHT_CHOICES, type LightChoice } from "../pipeline/light.ts";
 import { VirtualStudio, type FixtureId, type StudioStatus } from "../pipeline/pipeline.ts";
-import { SEGMENTER_CHOICES, type SegmenterName } from "../pipeline/segmenter.ts";
+import { SEGMENTER_CHOICES, type SegmenterChoice } from "../pipeline/segmenter.ts";
 import { SETS } from "../pipeline/sets.ts";
 
 export function mount(root: Element): void {
@@ -15,6 +16,7 @@ export function mount(root: Element): void {
           <canvas id="program" data-testid="program"></canvas>
           <div class="hud" data-testid="hud">
             <div data-testid="backend">WebGL2</div>
+            <div data-testid="light">Day</div>
             <div><span data-testid="fps">0</span> fps · q<span data-testid="quality">2</span></div>
             <div>seg <span data-testid="segment-ms">0</span> ms</div>
             <div>comp <span data-testid="composite-ms">0</span> ms</div>
@@ -43,6 +45,8 @@ export function mount(root: Element): void {
       <div class="variants" data-testid="segmenters"></div>
       <h2>Set</h2>
       <div class="variants" data-testid="variants"></div>
+      <h2>Light</h2>
+      <div class="variants" data-testid="lights"></div>
       <h2>Realism</h2>
       <div class="checks" data-testid="checks"></div>
       <label class="checks" style="display:flex;margin-top:8px">
@@ -81,15 +85,29 @@ export function mount(root: Element): void {
     input.type = "radio";
     input.name = "segmenter";
     input.value = choice.id;
-    input.checked = choice.id === "modnet";
-    input.dataset.testid = choice.id === "modnet" ? "segmenter-modnet" : "segmenter-mediapipe";
+    input.checked = choice.id === "auto";
+    input.dataset.testid = choice.testId;
     input.addEventListener("change", () => {
-      void studio.setSegmenter(choice.id satisfies SegmenterName).catch((error: unknown) => {
+      void studio.setSegmenter(choice.id satisfies SegmenterChoice).catch((error: unknown) => {
         status.textContent = error instanceof Error ? error.message : "The matte model did not load.";
       });
     });
     label.append(input, document.createTextNode(choice.label));
     segmenters.append(label);
+  }
+
+  const lights = required(root, "[data-testid=lights]");
+  for (const choice of LIGHT_CHOICES) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "light";
+    input.value = choice.id;
+    input.checked = choice.id === "auto";
+    input.dataset.testid = `light-${choice.id}`;
+    input.addEventListener("change", () => studio.setLight(choice.id satisfies LightChoice));
+    label.append(input, document.createTextNode(choice.label));
+    lights.append(label);
   }
 
   const variants = required(root, "[data-testid=variants]");
@@ -170,10 +188,18 @@ export function mount(root: Element): void {
     record.dataset.recording = next.recording ? "1" : "0";
     record.textContent = next.recording ? "Stop clip" : "Record clip";
     status.textContent = next.message;
-    const matteName = next.segmenterId === "modnet" ? "MODNet" : next.segmenterId === "mediapipe-selfie" ? "MediaPipe" : next.segmenterId;
-    text(root, "[data-testid=backend]", next.backend === "webgl2" ? `WebGL2 · ${matteName}${next.degraded ? " · CPU matte" : ""}` : "no WebGL2");
-    const picked = root.querySelector(`[data-testid=${next.segmenterId === "modnet" ? "segmenter-modnet" : "segmenter-mediapipe"}]`);
+    const matteName = next.segmenterId === "modnet" ? "MODNet" : next.segmenterId === "mediapipe-selfie" ? "MediaPipe" : "matte";
+    const mode = next.segmenterChoice === "auto" ? "Auto · " : "";
+    const fell = next.fellBack ? " · fell back" : "";
+    const cpu = next.degraded ? " · CPU matte" : "";
+    text(root, "[data-testid=backend]", next.backend === "webgl2" ? `WebGL2 · ${mode}${matteName}${fell}${cpu}` : "no WebGL2");
+    const backlit = next.backlit ? " · backlit" : "";
+    text(root, "[data-testid=light]", `${next.lightChoice === "auto" ? `Light auto · ${lightLabel(next.lightId)}` : lightLabel(next.lightId)}${backlit}`);
+    const pickedId = next.segmenterChoice === "mediapipe-selfie" ? "segmenter-mediapipe" : next.segmenterChoice === "modnet" ? "segmenter-modnet" : "segmenter-auto";
+    const picked = root.querySelector(`[data-testid=${pickedId}]`);
     if (picked instanceof HTMLInputElement) picked.checked = true;
+    const lightPick = root.querySelector(`[data-testid=light-${next.lightChoice}]`);
+    if (lightPick instanceof HTMLInputElement) lightPick.checked = true;
     text(root, "[data-testid=fps]", next.fps.toFixed(0));
     text(root, "[data-testid=quality]", String(next.quality));
     text(root, "[data-testid=segment-ms]", next.segmentMs.toFixed(1));
@@ -184,8 +210,21 @@ export function mount(root: Element): void {
         box.checked = next.features[feature.key];
       }
     }
+    const guided = root.querySelector("[data-testid=feature-guided]");
+    if (guided instanceof HTMLInputElement) {
+      const modnet = next.segmenterId === "modnet";
+      guided.disabled = modnet;
+      guided.title = modnet ? "Guided upsample stays off for MODNet." : "";
+      if (modnet) guided.checked = false;
+    }
     matte.checked = next.matteView;
   }
+}
+
+function lightLabel(id: StudioStatus["lightId"]): string {
+  if (id === "warm") return "Warm";
+  if (id === "evening") return "Evening";
+  return "Day";
 }
 
 function tallyLabel(status: StudioStatus): string {

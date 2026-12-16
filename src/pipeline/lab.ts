@@ -67,12 +67,16 @@ function clamp(n: number, lo: number, hi: number): number {
  * Reinhard mean/std transfer, then clamped so skin is not dragged all the way
  * to the plate. The shader applies a further mix, weaker on skin-like Lab.
  */
-export function labTransfer(src: LabStats, dst: LabStats): { scale: Lab; shift: Lab } {
+export function labTransfer(
+  src: LabStats,
+  dst: LabStats,
+  meanClamp: readonly [number, number, number] = MEAN_CLAMP,
+): { scale: Lab; shift: Lab } {
   const scale: Lab = [1, 1, 1];
   const shift: Lab = [0, 0, 0];
   for (let i = 0; i < 3; i++) {
     const ratio = clamp(dst.std[i] / Math.max(src.std[i], 1e-3), 0.72, 1.35);
-    const delta = clamp(dst.mean[i] - src.mean[i], -MEAN_CLAMP[i], MEAN_CLAMP[i]);
+    const delta = clamp(dst.mean[i] - src.mean[i], -(meanClamp[i] ?? MEAN_CLAMP[i]), meanClamp[i] ?? MEAN_CLAMP[i]);
     const targetMean = src.mean[i] + delta;
     scale[i] = ratio;
     shift[i] = targetMean - src.mean[i] * ratio;

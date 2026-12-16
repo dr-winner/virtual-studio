@@ -11,20 +11,45 @@ void main() {
 export const PLATE_FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D u_plate;
+uniform vec3 u_grade;
 in vec2 v_uv;
 out vec4 fragColor;
+vec3 srgbToLinear(vec3 c) {
+  vec3 lo = c / 12.92;
+  vec3 hi = pow((c + 0.055) / 1.055, vec3(2.4));
+  return mix(lo, hi, step(vec3(0.04045), c));
+}
+vec3 linearToSrgb(vec3 c) {
+  vec3 lo = c * 12.92;
+  vec3 hi = 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+  return mix(lo, hi, step(vec3(0.0031308), c));
+}
 void main() {
-  fragColor = vec4(texture(u_plate, v_uv).rgb, 1.0);
+  vec3 lin = srgbToLinear(texture(u_plate, v_uv).rgb) * u_grade;
+  fragColor = vec4(linearToSrgb(clamp(lin, 0.0, 1.0)), 1.0);
 }
 `;
 
 export const FG_FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D u_fg;
+uniform vec3 u_grade;
 in vec2 v_uv;
 out vec4 fragColor;
+vec3 srgbToLinear(vec3 c) {
+  vec3 lo = c / 12.92;
+  vec3 hi = pow((c + 0.055) / 1.055, vec3(2.4));
+  return mix(lo, hi, step(vec3(0.04045), c));
+}
+vec3 linearToSrgb(vec3 c) {
+  vec3 lo = c * 12.92;
+  vec3 hi = 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+  return mix(lo, hi, step(vec3(0.0031308), c));
+}
 void main() {
-  fragColor = texture(u_fg, v_uv);
+  vec4 desk = texture(u_fg, v_uv);
+  vec3 lin = srgbToLinear(desk.rgb) * u_grade;
+  fragColor = vec4(linearToSrgb(clamp(lin, 0.0, 1.0)), desk.a);
 }
 `;
 
@@ -131,6 +156,7 @@ uniform vec2 u_texel;
 uniform float u_dt;
 uniform float u_temporal;
 uniform float u_reset;
+uniform float u_edgeTau;
 in vec2 v_uv;
 out vec4 fragColor;
 void main() {
@@ -144,7 +170,7 @@ void main() {
   spatial = max(spatial, abs(curr - texture(u_curr, v_uv + vec2(0.0, u_texel.y * 2.0)).r));
   float moving = max(spatial, abs(curr - prev));
   float keep = smoothstep(0.02, 0.16, moving);
-  float tau = mix(0.14, 0.02, keep);
+  float tau = mix(0.14, clamp(u_edgeTau, 0.008, 0.2), keep);
   float k = 1.0 - exp(-max(u_dt, 0.0) / tau);
   fragColor = vec4(mix(prev, curr, k), 0.0, 0.0, 1.0);
 }
@@ -201,6 +227,10 @@ uniform float u_matteView;
 uniform float u_time;
 uniform float u_furniture;
 uniform float u_deskEdge;
+uniform vec3 u_grade;
+uniform float u_exposure;
+uniform float u_keyLift;
+uniform float u_skinMix;
 in vec2 v_uv;
 out vec4 fragColor;
 
@@ -300,17 +330,18 @@ void main() {
     cam = mix(cam, interior, mid * (1.0 - spill));
   }
 
+  cam *= max(u_exposure, 0.0);
   if (u_colorStrength > 0.001) {
     vec3 lab = xyzToLab(rgbToXyz(max(cam, vec3(0.0))));
     vec3 transferred = lab * u_labScale + u_labShift;
-    float s = u_colorStrength * mix(1.0, 0.35, skinMask(lab));
+    float s = u_colorStrength * mix(1.0, clamp(u_skinMix, 0.0, 1.0), skinMask(lab));
     lab = mix(lab, transferred, s);
     lab.x = clamp(lab.x, 0.0, 100.0);
     cam = max(xyzToRgb(labToXyz(lab)), vec3(0.0));
   }
 
-  vec3 plate = srgbToLinear(texture(u_plate, v_uv).rgb);
-  vec3 plateBlur = srgbToLinear(texture(u_plateBlur, v_uv).rgb);
+  vec3 plate = srgbToLinear(texture(u_plate, v_uv).rgb) * u_grade;
+  vec3 plateBlur = srgbToLinear(texture(u_plateBlur, v_uv).rgb) * u_grade;
   vec3 bg = mix(plate, plateBlur, clamp(u_defocus, 0.0, 1.0));
 
   if (u_shadowStrength > 0.001) {
@@ -342,18 +373,26 @@ void main() {
     float wrapMask = clamp(rim * 0.7 + rimWide * 0.4, 0.0, 1.0) * smoothstep(0.22, 0.55, a);
     fg = mix(fg, screenCol, wrapMask * u_wrapStrength);
   }
-  if (u_rimStrength > 0.001) {
+  if (u_keyLift > 0.001) {
     vec2 key = u_keyDir;
     float keyLen = length(key);
     vec2 keyN = keyLen > 0.001 ? key / keyLen : vec2(0.0, -1.0);
+    float facing = clamp(dot(normalize(v_uv - vec2(0.5) + 1e-4), keyN) * 0.5 + 0.5, 0.0, 1.0);
+    float body = smoothstep(0.42, 0.78, a);
+    fg += plate * facing * u_keyLift * body;
+  }
+  if (u_rimStrength > 0.001) {
+    vec2 rimKey = u_keyDir;
+    float rimKeyLen = length(rimKey);
+    vec2 rimKeyN = rimKeyLen > 0.001 ? rimKey / rimKeyLen : vec2(0.0, -1.0);
     vec2 fromCenter = v_uv - vec2(0.5);
-    float facing = clamp(dot(normalize(fromCenter + 1e-4), keyN) * 0.5 + 0.5, 0.0, 1.0);
+    float facing = clamp(dot(normalize(fromCenter + 1e-4), rimKeyN) * 0.5 + 0.5, 0.0, 1.0);
     fg += srgbToLinear(u_rimColor) * rim * facing * u_rimStrength * smoothstep(0.28, 0.62, a);
   }
 
   vec4 desk = texture(u_fg, v_uv);
   float deskA = u_furniture > 0.5 ? desk.a : 0.0;
-  vec3 deskRgb = srgbToLinear(desk.rgb);
+  vec3 deskRgb = srgbToLinear(desk.rgb) * u_grade;
   if (deskA > 0.001 && u_contactStrength > 0.001) {
     float edge = u_deskEdge;
     float arm = texture(u_alpha, vec2(v_uv.x, edge - 0.012)).r;

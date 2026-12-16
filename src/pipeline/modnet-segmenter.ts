@@ -8,9 +8,11 @@ const MODEL_URL = "/models/modnet.onnx";
  * (input `input`, output `output`), self-hosted. Soft alpha, person high.
  * Shortest edge 512, both sides a multiple of 32, normalised to [-1, 1].
  */
+type OrtWasm = typeof import("onnxruntime-web/wasm");
+
 export class ModNetSegmenter implements PersonSegmenter {
   readonly id = "modnet";
-  private ort: typeof import("onnxruntime-web/wasm") | null = null;
+  private ort: OrtWasm | null = null;
   private session: import("onnxruntime-web/wasm").InferenceSession | null = null;
   private inputName = "input";
   private outputName = "output";
@@ -18,28 +20,47 @@ export class ModNetSegmenter implements PersonSegmenter {
   private ctx: OffscreenCanvasRenderingContext2D | null = null;
   private detail = "wasm";
 
+  constructor(private readonly backend: "wasm" | "webgpu" = "wasm") {}
+
   async load(): Promise<void> {
     if (this.session) return;
-    const ort = await import("onnxruntime-web/wasm");
-    this.ort = ort;
     const threads =
       typeof crossOriginIsolated === "boolean" && crossOriginIsolated
         ? Math.min(4, navigator.hardwareConcurrency || 1)
         : 1;
-    ort.env.wasm.wasmPaths = {
-      wasm: new URL("/ort/ort-wasm-simd-threaded.wasm", location.origin).href,
-      mjs: new URL("/ort/ort-wasm-simd-threaded.mjs", location.origin).href,
-    };
-    ort.env.wasm.numThreads = threads;
-    ort.env.wasm.simd = true;
-    ort.env.wasm.proxy = false;
-    this.session = await ort.InferenceSession.create(MODEL_URL, {
-      executionProviders: ["wasm"],
-      graphOptimizationLevel: "all",
-    });
+    if (this.backend === "webgpu") {
+      const ort = (await import("onnxruntime-web/webgpu")) as OrtWasm;
+      this.ort = ort;
+      ort.env.wasm.wasmPaths = {
+        wasm: new URL("/ort/ort-wasm-simd-threaded.jsep.wasm", location.origin).href,
+        mjs: new URL("/ort/ort-wasm-simd-threaded.jsep.mjs", location.origin).href,
+      };
+      ort.env.wasm.numThreads = threads;
+      ort.env.wasm.simd = true;
+      ort.env.wasm.proxy = false;
+      this.session = await ort.InferenceSession.create(MODEL_URL, {
+        executionProviders: ["webgpu", "wasm"],
+        graphOptimizationLevel: "all",
+      });
+      this.detail = "webgpu";
+    } else {
+      const ort = await import("onnxruntime-web/wasm");
+      this.ort = ort;
+      ort.env.wasm.wasmPaths = {
+        wasm: new URL("/ort/ort-wasm-simd-threaded.wasm", location.origin).href,
+        mjs: new URL("/ort/ort-wasm-simd-threaded.mjs", location.origin).href,
+      };
+      ort.env.wasm.numThreads = threads;
+      ort.env.wasm.simd = true;
+      ort.env.wasm.proxy = false;
+      this.session = await ort.InferenceSession.create(MODEL_URL, {
+        executionProviders: ["wasm"],
+        graphOptimizationLevel: "all",
+      });
+      this.detail = threads > 1 ? `wasm · ${threads} threads` : "wasm";
+    }
     this.inputName = this.session.inputNames[0] ?? "input";
     this.outputName = this.session.outputNames[0] ?? "output";
-    this.detail = threads > 1 ? `wasm · ${threads} threads` : "wasm";
   }
 
   getStatus(): SegmenterStatus {

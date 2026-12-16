@@ -23,6 +23,14 @@ export type CompositeFrame = {
   time: number;
   /** Soft portrait matte. Skip the hard contrast curve so hair stays. */
   softMatte: boolean;
+  /** Edge time constant in seconds. Longer damps backlight shimmer. */
+  edgeTau: number;
+  /** Linear RGB multiplier shared by the plate and the desk. */
+  grade: [number, number, number];
+  exposure: number;
+  keyLift: number;
+  skinMix: number;
+  colorStrength: number;
 };
 
 export type CompositeTiming = { cpuMs: number; gpuMs: number | null };
@@ -48,6 +56,7 @@ const QUAD = new Float32Array([
 
 export class WebGL2Compositor {
   readonly backend = "webgl2" as const;
+  private grade: [number, number, number] = [1, 1, 1];
   private readonly gl: WebGL2RenderingContext;
   private readonly refine: Prog;
   private readonly temporal: Prog;
@@ -157,6 +166,10 @@ export class WebGL2Compositor {
     this.hasFg = true;
   }
 
+  setGrade(grade: [number, number, number]): void {
+    this.grade = grade;
+  }
+
   resize(width: number, height: number): void {
     if (width < 2 || height < 2) return;
     if (width === this.drawW && height === this.drawH && this.refined) return;
@@ -187,6 +200,7 @@ export class WebGL2Compositor {
     gl.useProgram(this.plateProg.program);
     this.bind(0, this.plateTex);
     gl.uniform1i(this.plateProg.loc.u_plate ?? null, 0);
+    gl.uniform3f(this.plateProg.loc.u_grade ?? null, this.grade[0], this.grade[1], this.grade[2]);
     this.attrib(this.plateProg.program);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     if (this.hasFg && this.fgTex) {
@@ -195,6 +209,7 @@ export class WebGL2Compositor {
       gl.useProgram(this.fgProg.program);
       this.bind(0, this.fgTex);
       gl.uniform1i(this.fgProg.loc.u_fg ?? null, 0);
+      gl.uniform3f(this.fgProg.loc.u_grade ?? null, this.grade[0], this.grade[1], this.grade[2]);
       this.attrib(this.fgProg.program);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
       gl.disable(gl.BLEND);
@@ -251,6 +266,7 @@ export class WebGL2Compositor {
     gl.uniform2f(prog.loc.u_texel ?? null, 1 / this.drawW, 1 / this.drawH);
     gl.uniform1f(prog.loc.u_dt ?? null, frame.dt);
     gl.uniform1f(prog.loc.u_temporal ?? null, frame.features.temporal ? 1 : 0);
+    gl.uniform1f(prog.loc.u_edgeTau ?? null, frame.edgeTau);
     gl.uniform1f(prog.loc.u_reset ?? null, reset ? 1 : 0);
     this.attrib(prog.program);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -307,8 +323,13 @@ export class WebGL2Compositor {
     gl.uniform3f(prog.loc.u_labScale ?? null, frame.labScale[0], frame.labScale[1], frame.labScale[2]);
     gl.uniform3f(prog.loc.u_labShift ?? null, frame.labShift[0], frame.labShift[1], frame.labShift[2]);
     const on = frame.features;
+    this.grade = frame.grade;
     gl.uniform1f(prog.loc.u_defringe ?? null, on.defringe ? 1 : 0);
-    gl.uniform1f(prog.loc.u_colorStrength ?? null, on.color ? LOOK.colorStrength : 0);
+    gl.uniform1f(prog.loc.u_colorStrength ?? null, on.color ? frame.colorStrength : 0);
+    gl.uniform3f(prog.loc.u_grade ?? null, frame.grade[0], frame.grade[1], frame.grade[2]);
+    gl.uniform1f(prog.loc.u_exposure ?? null, frame.exposure);
+    gl.uniform1f(prog.loc.u_keyLift ?? null, on.rim || on.color ? frame.keyLift : 0);
+    gl.uniform1f(prog.loc.u_skinMix ?? null, frame.skinMix);
     gl.uniform1f(prog.loc.u_wrapStrength ?? null, on.wrap ? LOOK.wrapStrength : 0);
     gl.uniform1f(prog.loc.u_rimStrength ?? null, on.rim ? LOOK.rimStrength : 0);
     gl.uniform1f(prog.loc.u_shadowStrength ?? null, on.shadow ? LOOK.shadowStrength : 0);

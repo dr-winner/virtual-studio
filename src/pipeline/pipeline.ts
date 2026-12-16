@@ -1,13 +1,23 @@
 import { analyzePerson, analyzePlate, clampNoise, defocusFor } from "./analyze.ts";
 import { CaptureSession } from "./capture.ts";
 import { displayFor, initialFailState, noteDrop, noteFailure, noteGood, noteStart, noteUserStop, type FailState, type Mode } from "./fail-closed.ts";
-import { defaultFeatures, type RealismFeatures } from "./features.ts";
+import { LOOK, defaultFeatures, type RealismFeatures } from "./features.ts";
 import { labTransfer, lerpLab, type Lab, type LabStats } from "./lab.ts";
-import { portraitCue, type Bounds, type PortraitCue } from "./mask.ts";
+import { chooseLight, gradePlate, LIGHTS, type LightChoice, type LightId } from "./light.ts";
+import { confidenceToBytes, portraitCue, type Bounds, type PortraitCue } from "./mask.ts";
 import { ProgramOutput } from "./output.ts";
 import { IDENTITY_PLACEMENT, lerpPlacement, placementFor, type Placement } from "./placement.ts";
 import { initialQuality, qualitySettings, stepQuality, type QualityClock, type QualityLevel } from "./quality.ts";
-import { createSegmenter, DEFAULT_SEGMENTER, type PersonSegmenter, type SegmenterName } from "./segmenter.ts";
+import {
+  createSegmenter,
+  DEFAULT_SEGMENTER,
+  shouldFallBack,
+  webGpuAvailable,
+  type PersonSegmenter,
+  type SegmenterChoice,
+  type SegmenterId,
+} from "./segmenter.ts";
+import { reviewSilhouette, silhouetteOf, type Silhouette } from "./silhouette.ts";
 import { setById, SETS, type SetVariant } from "./sets.ts";
 import { WebGL2Compositor } from "./webgl-compositor.ts";
 
@@ -27,6 +37,11 @@ export type StudioStatus = {
   quality: QualityLevel;
   variantId: string;
   segmenterId: string;
+  segmenterChoice: SegmenterChoice;
+  fellBack: boolean;
+  lightId: LightId;
+  lightChoice: LightChoice;
+  backlit: boolean;
   recording: boolean;
   message: string;
   matteView: boolean;
@@ -45,7 +60,19 @@ export class VirtualStudio {
   private compositor: WebGL2Compositor | null = null;
   private segmenter: PersonSegmenter | null = null;
   private readonly segmenters = new Map<string, PersonSegmenter>();
-  private segmenterName: SegmenterName = DEFAULT_SEGMENTER;
+  private segmenterChoice: SegmenterChoice = DEFAULT_SEGMENTER;
+  private autoFellBack = false;
+  private notice = "";
+  private lightChoice: LightChoice = "auto";
+  private activeLight: LightId = "day";
+  private backlit = false;
+  private grade: [number, number, number] = [1, 1, 1];
+  private exposure = 1;
+  private keyLift = 0.04;
+  private skinMix = 0.35;
+  private colorStrength = LOOK.colorStrength;
+  private held: { bytes: Uint8Array; w: number; h: number; confidence: Float32Array; sil: Silhouette } | null = null;
+  private streak: Silhouette[] = [];
   private readonly capture = new CaptureSession();
   private fail: FailState = initialFailState();
   private features = defaultFeatures();
@@ -64,7 +91,7 @@ export class VirtualStudio {
   private placement: Placement = { ...IDENTITY_PLACEMENT };
   private labScale: Lab = [1, 1, 1];
   private labShift: Lab = [0, 0, 0];
-  private plateStats = new Map<string, { lab: LabStats; noise: number }>();
+  private plateStats = new Map<string, { lab: LabStats; noise: number; linearMean: [number, number, number] }>();
   private personNoise = 0.02;
   private defocus = 0.22;
   private lastSegmentMs = 0;
@@ -92,31 +119,39 @@ export class VirtualStudio {
     if (segmenter) {
       this.segmenter = segmenter;
       this.segmenters.set(segmenter.id, segmenter);
-      if (segmenter.id === "modnet" || segmenter.id === "mediapipe-selfie") this.segmenterName = segmenter.id;
+      if (segmenter.id === "modnet" || segmenter.id === "mediapipe-selfie") this.segmenterChoice = segmenter.id;
     }
   }
 
-  async setSegmenter(name: SegmenterName): Promise<void> {
+  async setSegmenter(choice: SegmenterChoice): Promise<void> {
     await this.ensureReady();
-    if (this.segmenterName === name && this.segmenter?.getStatus().ready) return;
-    const previousName = this.segmenterName;
+    if (this.segmenterChoice === choice && this.segmenter?.getStatus().ready && !(choice === "auto" && this.autoFellBack)) return;
+    const previousChoice = this.segmenterChoice;
     const previous = this.segmenter;
+    const previousNotice = this.notice;
+    const previousFell = this.autoFellBack;
     this.message = "Loading the matte model…";
     this.emit();
     try {
-      const next = await this.loadSegmenter(name);
-      this.segmenter = next;
-      this.segmenterName = name;
-      this.resetHistory = true;
-      this.historyGen++;
-      this.lastCue = null;
-      this.askedRetune = false;
-      this.segmentSamples = [];
-      this.message = "";
+      await this.engageChoice(choice);
+      this.message = this.notice;
     } catch (error) {
       this.segmenter = previous;
-      this.segmenterName = previousName;
+      this.segmenterChoice = previousChoice;
+      this.notice = previousNotice;
+      this.autoFellBack = previousFell;
       this.message = error instanceof Error ? error.message : "The matte model did not load.";
+    }
+    this.emit();
+  }
+
+  setLight(choice: LightChoice): void {
+    this.lightChoice = choice;
+    if (choice !== "auto") {
+      this.activeLight = choice;
+      this.grade = LIGHTS[choice].grade;
+      this.compositor?.setGrade(this.grade);
+      if (!this.running) this.compositor?.drawPlate();
     }
     this.emit();
   }
@@ -254,16 +289,55 @@ export class VirtualStudio {
     await this.readyPromise;
   }
 
-  private async loadSegmenter(name: SegmenterName): Promise<PersonSegmenter> {
-    const existing = this.segmenters.get(name);
+  private async loadSegmenter(name: SegmenterId, webgpu = false): Promise<PersonSegmenter> {
+    const key = name === "modnet" ? (webgpu ? "modnet-webgpu" : "modnet-wasm") : name;
+    const existing = this.segmenters.get(key);
     if (existing) {
       if (!existing.getStatus().ready) await existing.load();
       return existing;
     }
-    const created = await createSegmenter(name);
+    const created = await createSegmenter(name, webgpu);
     await created.load();
-    this.segmenters.set(name, created);
+    this.segmenters.set(key, created);
     return created;
+  }
+
+  private async engage(name: SegmenterId, webgpu = false): Promise<void> {
+    const next = await this.loadSegmenter(name, webgpu);
+    this.segmenter = next;
+    this.resetHistory = true;
+    this.historyGen++;
+    this.lastCue = null;
+    this.held = null;
+    this.streak = [];
+    this.askedRetune = false;
+    this.segmentSamples = [];
+  }
+
+  private async engageChoice(choice: SegmenterChoice): Promise<void> {
+    this.segmenterChoice = choice;
+    this.autoFellBack = false;
+    this.notice = "";
+    if (choice === "mediapipe-selfie") {
+      await this.engage("mediapipe-selfie");
+      return;
+    }
+    if (choice === "modnet") {
+      await this.engage("modnet", false);
+      return;
+    }
+    if (await webGpuAvailable()) {
+      try {
+        await this.engage("modnet", true);
+        return;
+      } catch {
+        await this.engage("mediapipe-selfie");
+        this.autoFellBack = true;
+        this.notice = "WebGPU MODNet did not start, so the matte is MediaPipe.";
+        return;
+      }
+    }
+    await this.engage("mediapipe-selfie");
   }
 
   private async boot(): Promise<void> {
@@ -271,9 +345,10 @@ export class VirtualStudio {
     this.quality = initialQuality(performance.now());
     const settings = qualitySettings(this.quality.level);
     this.compositor.resize(settings.drawWidth, settings.drawHeight);
-    if (!this.segmenter) this.segmenter = await this.loadSegmenter(this.segmenterName);
+    if (!this.segmenter) await this.engageChoice(this.segmenterChoice);
     else if (!this.segmenter.getStatus().ready) await this.segmenter.load();
     await this.loadPlate(this.variant);
+    this.compositor.setGrade(this.grade);
     this.compositor.drawPlate();
     this.emit();
   }
@@ -284,7 +359,9 @@ export class VirtualStudio {
     const bitmap = await createImageBitmap(await response.blob());
     this.compositor?.setPlate(bitmap);
     const stats = analyzePlate(bitmap);
-    if (stats.lab) this.plateStats.set(variant.id, { lab: stats.lab, noise: clampNoise(stats.noise) });
+    if (stats.lab && stats.linearMean) {
+      this.plateStats.set(variant.id, { lab: stats.lab, noise: clampNoise(stats.noise), linearMean: stats.linearMean });
+    }
     bitmap.close();
     if (variant.foregroundUrl) {
       const fg = await fetch(variant.foregroundUrl);
@@ -356,11 +433,33 @@ export class VirtualStudio {
         }
         inferenceMs = result.inferenceMs;
         this.lastSegmentMs = inferenceMs;
-        if (this.historyGen === gen) {
-          this.lastBounds = result.bounds ?? this.lastBounds;
-          this.lastCue = portraitCue(result.confidence, result.maskWidth, result.maskHeight) ?? this.lastCue;
+        const sil = silhouetteOf(result.confidence, result.maskWidth, result.maskHeight);
+        const review = reviewSilhouette(this.held?.sil ?? null, sil, this.streak);
+        this.streak = review.streak;
+        let confidence = result.confidence;
+        let maskW = result.maskWidth;
+        let maskH = result.maskHeight;
+        let bounds = result.bounds;
+        if (!review.accept && this.held) {
+          compositor.uploadConfidence(this.held.bytes, this.held.w, this.held.h);
+          confidence = this.held.confidence;
+          maskW = this.held.w;
+          maskH = this.held.h;
+          bounds = this.lastBounds;
+        } else if (this.historyGen === gen) {
+          this.held = {
+            bytes: confidenceToBytes(result.confidence),
+            w: result.maskWidth,
+            h: result.maskHeight,
+            confidence: result.confidence,
+            sil,
+          };
         }
-        this.updateGrade(bitmap, result.confidence, result.maskWidth, result.maskHeight);
+        if (this.historyGen === gen) {
+          this.lastBounds = bounds ?? this.lastBounds;
+          this.lastCue = portraitCue(confidence, maskW, maskH) ?? this.lastCue;
+        }
+        this.updateGrade(bitmap, confidence, maskW, maskH);
       } catch {
         bitmap.close();
         this.fail = noteDrop(this.fail, now);
@@ -383,13 +482,19 @@ export class VirtualStudio {
         defocus: plate ? this.defocus : 0.22,
         grainFg: this.personNoise,
         grainPlate: plate?.noise ?? 0.012,
-        radius: segmenter.id === "modnet" ? Math.min(settings.bilateralRadius, 2) : settings.bilateralRadius,
+        radius: segmenter.id === "modnet" ? 0 : settings.bilateralRadius,
         shadowPasses: settings.shadowPasses,
         dt,
         showMatte: this.matteView,
         resetHistory: this.resetHistory,
         time: now / 1000,
         softMatte: segmenter.id === "modnet",
+        edgeTau: segmenter.id === "modnet" && this.backlit ? 0.09 : 0.02,
+        grade: this.grade,
+        exposure: this.exposure,
+        keyLift: this.keyLift,
+        skinMix: this.skinMix,
+        colorStrength: this.colorStrength,
       });
     } finally {
       bitmap.close();
@@ -415,22 +520,47 @@ export class VirtualStudio {
       this.askedRetune = true;
       await segmenter.retune(warmed);
     }
+    if (this.segmenterChoice === "auto" && segmenter.id === "modnet" && !this.autoFellBack && shouldFallBack(this.segmentSamples.slice(2))) {
+      this.autoFellBack = true;
+      this.notice = "MODNet frame time was too high, so the matte fell back to MediaPipe.";
+      await this.engage("mediapipe-selfie");
+      this.autoFellBack = true;
+      this.notice = "MODNet frame time was too high, so the matte fell back to MediaPipe.";
+    }
     this.fpsFrames++;
     if (now - this.fpsWindow > 500) {
       this.fps = (this.fpsFrames * 1000) / (now - this.fpsWindow);
       this.fpsFrames = 0;
       this.fpsWindow = now;
     }
-    this.message = "";
+    this.message = this.notice;
     this.emit();
   }
 
   private updateGrade(bitmap: ImageBitmap, mask: Float32Array, width: number, height: number): void {
     const sample = analyzePerson(bitmap, mask, width, height);
-    if (sample.coverage < 0.08 || !sample.lab) return;
+    if (sample.coverage < 0.08 || !sample.lab || !sample.linearMean) return;
     const plate = this.plateStats.get(this.variant.id);
     if (!plate) return;
-    const transfer = labTransfer(sample.lab, plate.lab);
+    const pick = chooseLight(
+      {
+        subjectLuma: sample.luma,
+        surroundLuma: sample.surroundLuma,
+        personLab: sample.lab.mean,
+        plateLinear: plate.linearMean,
+        plateLab: plate.lab.mean,
+      },
+      this.lightChoice,
+    );
+    this.activeLight = pick.id;
+    this.backlit = pick.backlit;
+    this.grade = pick.grade;
+    this.exposure = pick.exposure;
+    this.keyLift = pick.keyLift;
+    this.skinMix = pick.skinMix;
+    this.colorStrength = pick.colorStrength;
+    const target = gradePlate(plate.lab, plate.linearMean, pick.grade);
+    const transfer = labTransfer(sample.lab, target, pick.meanClamp);
     this.labScale = lerpLab(this.labScale, transfer.scale, 0.12);
     this.labShift = lerpLab(this.labShift, transfer.shift, 0.12);
     this.personNoise = this.personNoise * 0.85 + clampNoise(sample.noise) * 0.15;
@@ -478,7 +608,12 @@ export class VirtualStudio {
       compositeTiming: this.compositeTiming,
       quality: this.quality.level,
       variantId: this.variant.id,
-      segmenterId: this.segmenterName,
+      segmenterId: this.segmenter?.id ?? "",
+      segmenterChoice: this.segmenterChoice,
+      fellBack: this.autoFellBack,
+      lightId: this.activeLight,
+      lightChoice: this.lightChoice,
+      backlit: this.backlit,
       recording: this.output.recording,
       message: this.message,
       matteView: this.matteView,

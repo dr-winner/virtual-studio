@@ -27,6 +27,8 @@ const pairs = [
 const ortPairs = [
   ["public/ort/ort-wasm-simd-threaded.wasm", "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm"],
   ["public/ort/ort-wasm-simd-threaded.mjs", "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs"],
+  ["public/ort/ort-wasm-simd-threaded.jsep.wasm", "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.wasm"],
+  ["public/ort/ort-wasm-simd-threaded.jsep.mjs", "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.jsep.mjs"],
 ];
 for (const [vendoredRel, packedRel] of ortPairs) {
   const a = createHash("sha256").update(readFileSync(resolve(root, vendoredRel))).digest("hex");

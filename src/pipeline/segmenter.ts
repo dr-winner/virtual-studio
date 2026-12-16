@@ -51,20 +51,49 @@ export interface PersonSegmenter {
   dispose(): void;
 }
 
-export type SegmenterName = "modnet" | "mediapipe-selfie";
+export type SegmenterId = "modnet" | "mediapipe-selfie";
 
-/** MODNet is the candidate default. Swap this if the A/B frames say MediaPipe wins. */
-export const DEFAULT_SEGMENTER: SegmenterName = "modnet";
+/** Auto follows the device. The other two pin a model for an A/B. */
+export type SegmenterChoice = "auto" | SegmenterId;
 
-export const SEGMENTER_CHOICES: { id: SegmenterName; label: string }[] = [
-  { id: "modnet", label: "MODNet" },
-  { id: "mediapipe-selfie", label: "MediaPipe" },
+export const DEFAULT_SEGMENTER: SegmenterChoice = "auto";
+
+/** Above this median, auto leaves MODNet for MediaPipe. A manual pin does not. */
+export const AUTO_SEGMENT_MS = 42;
+
+export const SEGMENTER_CHOICES: { id: SegmenterChoice; label: string; testId: string }[] = [
+  { id: "auto", label: "Auto", testId: "segmenter-auto" },
+  { id: "modnet", label: "MODNet", testId: "segmenter-modnet" },
+  { id: "mediapipe-selfie", label: "MediaPipe", testId: "segmenter-mediapipe" },
 ];
 
-export async function createSegmenter(name: SegmenterName = DEFAULT_SEGMENTER): Promise<PersonSegmenter> {
+export function shouldFallBack(samplesMs: number[], limit = AUTO_SEGMENT_MS): boolean {
+  if (samplesMs.length < 6) return false;
+  const sorted = [...samplesMs].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
+  return median > limit;
+}
+
+/** True when this browser can create a WebGPU adapter. */
+type GpuNavigator = Navigator & {
+  gpu?: { requestAdapter: () => Promise<unknown> };
+};
+
+export async function webGpuAvailable(): Promise<boolean> {
+  const gpu = (navigator as GpuNavigator).gpu;
+  if (!gpu) return false;
+  try {
+    const adapter = await gpu.requestAdapter();
+    return adapter !== null;
+  } catch {
+    return false;
+  }
+}
+
+export async function createSegmenter(name: SegmenterId, webgpu = false): Promise<PersonSegmenter> {
   if (name === "modnet") {
     const { ModNetSegmenter } = await import("./modnet-segmenter.ts");
-    return new ModNetSegmenter();
+    return new ModNetSegmenter(webgpu ? "webgpu" : "wasm");
   }
   if (name === "mediapipe-selfie") {
     const { MediaPipeSelfieSegmenter } = await import("./mediapipe-segmenter.ts");

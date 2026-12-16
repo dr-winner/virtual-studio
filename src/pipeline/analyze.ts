@@ -5,6 +5,12 @@ export type FrameStats = {
   /** High-pass std of linear luma. Detail and noise together, so callers clamp it. */
   noise: number;
   coverage: number;
+  /** Mean linear luma of the kept samples. */
+  luma: number;
+  /** Mean linear luma of samples outside the mask. Zero when the whole frame is kept. */
+  surroundLuma: number;
+  /** Mean linear RGB of the kept samples. */
+  linearMean: [number, number, number] | null;
 };
 
 const SIZE = 48;
@@ -35,7 +41,7 @@ function read(
 ): FrameStats {
   const canvas = new OffscreenCanvas(SIZE, SIZE);
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) return { lab: null, noise: 0, coverage: 0 };
+  if (!ctx) return { lab: null, noise: 0, coverage: 0, luma: 0, surroundLuma: 0, linearMean: null };
   ctx.drawImage(bitmap, 0, 0, SIZE, SIZE);
   const data = ctx.getImageData(0, 0, SIZE, SIZE).data;
   const samples: [number, number, number][] = [];
@@ -43,12 +49,20 @@ function read(
   luma.fill(-1);
   let covered = 0;
   let seen = 0;
+  let lumaSum = 0;
+  let surroundSum = 0;
+  let surroundN = 0;
+  const linearSum: [number, number, number] = [0, 0, 0];
   for (let y = 0; y < SIZE; y++) {
     for (let x = 0; x < SIZE; x++) {
       const p = (y * SIZE + x) * 4;
       const r = data[p] ?? 0;
       const g = data[p + 1] ?? 0;
       const b = data[p + 2] ?? 0;
+      const linR = srgbChannelToLinear(r / 255);
+      const linG = srgbChannelToLinear(g / 255);
+      const linB = srgbChannelToLinear(b / 255);
+      const yLin = 0.2126 * linR + 0.7152 * linG + 0.0722 * linB;
       let keep = true;
       if (mask && maskW > 0 && maskH > 0) {
         const mx = Math.min(maskW - 1, Math.floor(((x + 0.5) / SIZE) * maskW));
@@ -56,19 +70,29 @@ function read(
         keep = (mask[my * maskW + mx] ?? 0) > 0.65;
       }
       seen++;
-      if (!keep) continue;
+      if (!keep) {
+        surroundSum += yLin;
+        surroundN++;
+        continue;
+      }
       covered++;
       samples.push(rgb8ToLab(r, g, b));
-      luma[y * SIZE + x] =
-        0.2126 * srgbChannelToLinear(r / 255) +
-        0.7152 * srgbChannelToLinear(g / 255) +
-        0.0722 * srgbChannelToLinear(b / 255);
+      luma[y * SIZE + x] = yLin;
+      lumaSum += yLin;
+      linearSum[0] += linR;
+      linearSum[1] += linG;
+      linearSum[2] += linB;
     }
   }
   return {
     lab: labStats(samples),
     noise: highpassStd(luma, covered),
     coverage: seen ? covered / seen : 0,
+    luma: covered ? lumaSum / covered : 0,
+    surroundLuma: surroundN ? surroundSum / surroundN : 0,
+    linearMean: covered
+      ? [linearSum[0] / covered, linearSum[1] / covered, linearSum[2] / covered]
+      : null,
   };
 }
 
