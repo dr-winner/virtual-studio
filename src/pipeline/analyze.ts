@@ -131,5 +131,5 @@ export function clampNoise(noise: number): number {
 
 export function defocusFor(plateNoise: number, personNoise: number): number {
   const gap = personNoise - plateNoise;
-  return Math.min(0.62, Math.max(0.14, 0.2 + gap * 5.5));
+  return Math.min(0.26, Math.max(0.05, 0.08 + gap * 2.2));
 }

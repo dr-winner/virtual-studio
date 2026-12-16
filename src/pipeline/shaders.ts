@@ -478,8 +478,9 @@ void main() {
   float rimWide = smoothstep(0.0, 0.12, a) * (1.0 - smoothstep(0.12, 0.62, a));
   if (u_wrapStrength > 0.001) {
     vec3 screenCol = 1.0 - (1.0 - fg) * (1.0 - plateBlur);
-    float wrapMask = clamp(rim * 0.7 + rimWide * 0.4, 0.0, 1.0) * smoothstep(0.22, 0.55, a);
+    float wrapMask = clamp(rim * 0.55 + rimWide * 0.25, 0.0, 1.0) * smoothstep(0.22, 0.55, a);
     fg = mix(fg, screenCol, wrapMask * u_wrapStrength);
+    fg = mix(fg, bg, rimWide * 0.12);
   }
   if (u_keyLift > 0.001) {
     // A flat daylight tint. Adding the plate here stamps the mullions onto the face.
@@ -517,7 +518,7 @@ void main() {
     float addFg = max(u_plateGrain - u_fgGrain, 0.0);
     float addBg = max(u_fgGrain - u_plateGrain, 0.0);
     float person = a * (1.0 - deskA);
-    outS += n * (addFg * person + addBg * (1.0 - person)) * 1.7;
+    outS += n * (addFg * person + addBg * (1.0 - person)) * 0.85;
   }
   if (u_matteView > 0.5) outS = vec3(a);
   fragColor = vec4(clamp(outS, 0.0, 1.0), 1.0);
