@@ -20,6 +20,20 @@ The desk is [WoodenTable_01](https://polyhaven.com/a/WoodenTable_01) from Poly H
 
 Key light, shadow offset, and rim color for each view are in `src/pipeline/sets.ts`. They are hand-set to the window, not estimated from the image.
 
+Two more plates, same projection (64° horizontal, looking slightly down). The equirectangular files are not in the repo.
+
+| plate | source |
+| --- | --- |
+| `public/sets/office-night.jpg` | [Unfinished Office Night](https://polyhaven.com/a/unfinished_office_night) by Sergej Majboroda, Poly Haven, CC0. Tonemapped JPG, yaw 12°, pitch −16°. Downloaded 2026-12-16. |
+| `public/sets/white-studio.jpg` | [White Home Studio](https://polyhaven.com/a/white_home_studio) by Grzegorz Wronkowski, Poly Haven, CC0. Tonemapped JPG, yaw 18°, pitch −14°. Downloaded 2026-12-16. |
+
+Their desks reuse the WoodenTable_01 wood, resampled so the far edge sits at 64% of the frame. The night desk is darkened. The studio desk is left brighter. No extra geometry was rendered.
+
+| layer | what it is |
+| --- | --- |
+| `public/sets/office-night-desk.png` | Dim desk for the night office. |
+| `public/sets/white-studio-desk.png` | Brighter desk for the white studio. |
+
 ## Test clips
 
 [Mixkit Stock Video Free License](https://mixkit.co/license/#videoFree). Commercial use is allowed. Attribution is not required. The clips must not be resold as stock footage.

@@ -151,6 +151,19 @@ test("a short crop is scaled until its edge is below the desk", () => {
   assert.ok(screenBottom >= loft.deskEdge - 1e-6, `short crop ends at ${screenBottom}`);
 });
 
+test("there are a dim office and a bright room, each with a desk", () => {
+  const ids = SETS.map((set) => set.id);
+  assert.ok(ids.includes("office-night"));
+  assert.ok(ids.includes("white-studio"));
+  assert.ok(SETS.length >= 4);
+  for (const set of SETS) {
+    assert.ok(set.plateUrl.startsWith("/sets/"));
+    assert.ok(set.foregroundUrl.startsWith("/sets/"));
+    assert.ok(set.deskEdge > 0.55 && set.deskEdge < 0.72, set.id);
+    assert.ok(set.woodTop > 0.5 && set.woodTop < 0.95, set.id);
+  }
+});
+
 test("camera match off does not move the seat", () => {
   const off = seatBehindDesk({ eyeX: 0.5, eyeY: 0.3, head: 0.2 }, { x: 0.2, y: 0.1, width: 0.4, height: 0.8 }, loft, false);
   assert.deepEqual(off, IDENTITY_PLACEMENT);
