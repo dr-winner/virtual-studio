@@ -90,7 +90,7 @@ export class WebGL2Compositor {
   private drawH = 0;
   private historyValid = false;
   private hasPlate = false;
-  private deskEdge = 0.64;
+  private deskEdge = 0.86;
   private woodTop = 0.811;
   private timer: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null = null;
   private pendingQuery: WebGLQuery | null = null;

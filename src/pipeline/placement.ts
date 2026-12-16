@@ -48,8 +48,8 @@ export function deskSampleY(screenY: number, deskEdge: number, woodTop: number):
   return woodTop + (1 - woodTop) * t;
 }
 
-const HEAD_MIN = 0.12;
-const HEAD_MAX = 0.22;
+const HEAD_MIN = 0.2;
+const HEAD_MAX = 0.32;
 
 /**
  * Sit the person behind the desk. Head scale stays in a plausible band when it
@@ -81,7 +81,7 @@ export function seatBehindDesk(
       if (bottom < hideY) scale = (hideY - targetY) / span;
     }
     return {
-      scale: clamp(scale, 0.28, 3),
+      scale: clamp(scale, 0.28, 4.5),
       anchorX: cue.eyeX,
       anchorY: cue.eyeY,
       targetX: 0.5,

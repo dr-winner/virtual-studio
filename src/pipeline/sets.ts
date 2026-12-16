@@ -17,9 +17,11 @@ export type SetVariant = {
   targetHead: number;
   perspective: number;
   fovDeg: number;
+  /** Camera pitch in degrees. Negative looks down, which lifts the horizon. */
+  pitchDeg: number;
   /** Opaque furniture drawn in front of the person. */
   foregroundUrl: string;
-  /** Far edge of the desk in the frame, y down. The torso is hidden below this. */
+  /** Far edge of the desk for the medium preset, y down. Bottom 10–18% of the frame. */
   deskEdge: number;
   /** Row in the foreground image where the wood starts, y down. */
   woodTop: number;
@@ -42,12 +44,13 @@ export const SETS: SetVariant[] = [
     squash: 0.22,
     targetHeight: 0.86,
     targetBottom: 0.98,
-    targetEyeY: 0.34,
-    targetHead: 0.17,
+    targetEyeY: 0.33,
+    targetHead: 0.26,
     perspective: 0.04,
     fovDeg: 64,
+    pitchDeg: -11,
     foregroundUrl: "/sets/loft-window-desk.png",
-    deskEdge: 0.64,
+    deskEdge: 0.86,
     woodTop: 0.811,
   },
   {
@@ -61,12 +64,13 @@ export const SETS: SetVariant[] = [
     squash: 0.22,
     targetHeight: 0.86,
     targetBottom: 0.98,
-    targetEyeY: 0.34,
-    targetHead: 0.17,
+    targetEyeY: 0.33,
+    targetHead: 0.26,
     perspective: 0.038,
     fovDeg: 64,
+    pitchDeg: -11,
     foregroundUrl: "/sets/loft-wall-desk.png",
-    deskEdge: 0.64,
+    deskEdge: 0.86,
     woodTop: 0.811,
   },
   {
@@ -80,12 +84,13 @@ export const SETS: SetVariant[] = [
     squash: 0.22,
     targetHeight: 0.78,
     targetBottom: 0.98,
-    targetEyeY: 0.34,
-    targetHead: 0.17,
+    targetEyeY: 0.33,
+    targetHead: 0.26,
     perspective: 0.036,
     fovDeg: 64,
+    pitchDeg: -16,
     foregroundUrl: "/sets/office-night-desk.png",
-    deskEdge: 0.64,
+    deskEdge: 0.86,
     woodTop: 0.64,
   },
   {
@@ -100,11 +105,12 @@ export const SETS: SetVariant[] = [
     targetHeight: 0.78,
     targetBottom: 0.98,
     targetEyeY: 0.33,
-    targetHead: 0.16,
+    targetHead: 0.26,
     perspective: 0.034,
     fovDeg: 64,
+    pitchDeg: -14,
     foregroundUrl: "/sets/white-studio-desk.png",
-    deskEdge: 0.64,
+    deskEdge: 0.86,
     woodTop: 0.64,
   },
 ];

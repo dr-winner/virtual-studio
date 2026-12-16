@@ -126,8 +126,9 @@ test("a narrow object under the arms is cut out of the matte", () => {
 const loft = SETS[0]!;
 
 test("the desk edge hides the crop and the head stays a plausible size", () => {
-  assert.ok(loft.deskEdge > 0.55 && loft.deskEdge < 0.72, `desk ${loft.deskEdge}`);
-  assert.ok(loft.targetHead >= 0.12 && loft.targetHead <= 0.22);
+  assert.ok(loft.deskEdge >= 0.82 && loft.deskEdge <= 0.9, `desk ${loft.deskEdge}`);
+  assert.ok(1 - loft.deskEdge >= 0.1 && 1 - loft.deskEdge <= 0.18);
+  assert.ok(loft.targetHead >= 0.22 && loft.targetHead <= 0.3);
   const cue = { eyeX: 0.48, eyeY: 0.33, head: 0.42 };
   const bounds = { x: 0.2, y: 0.08, width: 0.55, height: 0.9 };
   const placed = seatBehindDesk(cue, bounds, loft, true);
@@ -135,7 +136,7 @@ test("the desk edge hides the crop and the head stays a plausible size", () => {
   const screenBottom = screenY(bottom, placed.anchorY, placed.scale, placed.targetY);
   assert.ok(screenBottom >= loft.deskEdge, `crop ends at ${screenBottom}, desk ${loft.deskEdge}`);
   const head = cue.head * placed.scale;
-  assert.ok(head >= 0.12 && head <= 0.36, `head ${head}`);
+  assert.ok(head >= 0.2 && head <= 0.36, `head ${head}`);
   assert.equal(deskSampleY(loft.deskEdge - 0.01, loft.deskEdge, loft.woodTop), null);
   const atEdge = deskSampleY(loft.deskEdge, loft.deskEdge, loft.woodTop);
   assert.ok(atEdge !== null && Math.abs(atEdge - loft.woodTop) < 1e-6);
@@ -159,7 +160,8 @@ test("there are a dim office and a bright room, each with a desk", () => {
   for (const set of SETS) {
     assert.ok(set.plateUrl.startsWith("/sets/"));
     assert.ok(set.foregroundUrl.startsWith("/sets/"));
-    assert.ok(set.deskEdge > 0.55 && set.deskEdge < 0.72, set.id);
+    assert.ok(set.deskEdge >= 0.82 && set.deskEdge <= 0.9, set.id);
+    assert.ok(set.pitchDeg < 0, set.id);
     assert.ok(set.woodTop > 0.5 && set.woodTop < 0.95, set.id);
   }
 });
