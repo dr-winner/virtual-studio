@@ -1,0 +1,204 @@
+import { FEATURE_CONTROLS, type RealismFeatures } from "../pipeline/features.ts";
+import { VirtualStudio, type FixtureId, type StudioStatus } from "../pipeline/pipeline.ts";
+import { SETS } from "../pipeline/sets.ts";
+
+export function mount(root: Element): void {
+  root.innerHTML = `
+    <section class="stage">
+      <div class="monitor">
+        <div class="monitor-bar">
+          <h1 class="word">Virtual studio<span>Local composite</span></h1>
+          <div class="tally" data-testid="tally" data-state="off"><i></i><span>Camera off</span></div>
+        </div>
+        <div class="frame">
+          <canvas id="program" data-testid="program"></canvas>
+          <div class="hud" data-testid="hud">
+            <div data-testid="backend">WebGL2</div>
+            <div><span data-testid="fps">0</span> fps · q<span data-testid="quality">2</span></div>
+            <div>seg <span data-testid="segment-ms">0</span> ms</div>
+            <div>comp <span data-testid="composite-ms">0</span> ms</div>
+          </div>
+          <div class="gate" data-testid="gate">
+            <div class="gate-card">
+              <strong>One person, one set.</strong>
+              <p>The camera starts when you ask. Only the composite is shown, recorded, or offered as a stream.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <aside class="panel">
+      <h2>Input</h2>
+      <div class="actions">
+        <button class="primary" type="button" data-testid="start-camera">Start camera</button>
+        <button type="button" data-testid="stop" hidden>Stop</button>
+      </div>
+      <div class="actions" style="margin-top:8px">
+        <button type="button" data-testid="fixture-desk">Test clip · desk</button>
+        <button type="button" data-testid="fixture-call">Test clip · window</button>
+      </div>
+      <p class="status" data-testid="status"></p>
+      <h2>Set</h2>
+      <div class="variants" data-testid="variants"></div>
+      <h2>Realism</h2>
+      <div class="checks" data-testid="checks"></div>
+      <label class="checks" style="display:flex;margin-top:8px">
+        <input type="checkbox" data-testid="view-matte" /> Matte view
+      </label>
+      <h2>Blind test</h2>
+      <div class="actions">
+        <button type="button" data-testid="save-still" disabled>Save still</button>
+        <button type="button" data-testid="record" disabled>Record clip</button>
+      </div>
+      <p class="fine">Stills and clips come from the composited canvas. Nothing is uploaded. Wasm, the selfie model, and the plates are served from this page.</p>
+    </aside>
+  `;
+
+  const canvas = root.querySelector("canvas");
+  if (!(canvas instanceof HTMLCanvasElement)) throw new Error("Missing program canvas");
+  const studio = new VirtualStudio(canvas);
+  const tally = required(root, "[data-testid=tally]");
+  const tallyText = tally.querySelector("span");
+  const gate = required(root, "[data-testid=gate]");
+  const status = required(root, "[data-testid=status]");
+  const start = requiredButton(root, "[data-testid=start-camera]");
+  const stop = requiredButton(root, "[data-testid=stop]");
+  const desk = requiredButton(root, "[data-testid=fixture-desk]");
+  const call = requiredButton(root, "[data-testid=fixture-call]");
+  const still = requiredButton(root, "[data-testid=save-still]");
+  const record = requiredButton(root, "[data-testid=record]");
+  const matteNode = root.querySelector("[data-testid=view-matte]");
+  if (!(matteNode instanceof HTMLInputElement)) throw new Error("Missing matte toggle");
+  const matte: HTMLInputElement = matteNode;
+
+  const variants = required(root, "[data-testid=variants]");
+  for (const set of SETS) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "radio";
+    input.name = "variant";
+    input.value = set.id;
+    input.checked = set.id === "loft-window";
+    input.dataset.testid = `variant-${set.id}`;
+    input.addEventListener("change", () => studio.setVariant(set.id));
+    label.append(input, document.createTextNode(set.label));
+    variants.append(label);
+  }
+
+  const checks = required(root, "[data-testid=checks]");
+  for (const feature of FEATURE_CONTROLS) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = true;
+    input.dataset.testid = `feature-${feature.key}`;
+    input.addEventListener("change", () => {
+      const partial: Partial<RealismFeatures> = { [feature.key]: input.checked };
+      studio.setFeatures(partial);
+    });
+    label.append(input, document.createTextNode(feature.label));
+    checks.append(label);
+  }
+
+  const run = (task: () => Promise<void>) => {
+    start.disabled = true;
+    desk.disabled = true;
+    call.disabled = true;
+    void task().catch((error: unknown) => {
+      status.textContent = error instanceof Error ? error.message : "Could not start.";
+    });
+  };
+
+  start.addEventListener("click", () => run(() => studio.startCamera()));
+  desk.addEventListener("click", () => run(() => studio.startFixture("desk" satisfies FixtureId)));
+  call.addEventListener("click", () => run(() => studio.startFixture("call")));
+  stop.addEventListener("click", () => studio.stop());
+  matte.addEventListener("change", () => studio.setMatteView(matte.checked));
+  still.addEventListener("click", () => {
+    void studio.captureStill().then((blob) => {
+      if (blob) download(blob, `virtual-studio-${stamp()}.png`);
+    });
+  });
+  record.addEventListener("click", () => {
+    if (record.dataset.recording === "1") {
+      void studio.stopRecording().then((blob) => {
+        if (blob) download(blob, `virtual-studio-${stamp()}.webm`);
+      });
+      return;
+    }
+    studio.startRecording();
+  });
+
+  studio.subscribe((next) => paint(next));
+  void studio.preload();
+
+  function paint(next: StudioStatus): void {
+    const live = next.mode === "live" || next.mode === "frozen";
+    tally.dataset.state = next.mode === "frozen" && next.indicator !== "recording" ? "hold" : next.indicator;
+    if (tallyText) tallyText.textContent = tallyLabel(next);
+    gate.hidden = live;
+    start.hidden = live;
+    desk.hidden = live;
+    call.hidden = live;
+    stop.hidden = !live;
+    start.disabled = live;
+    desk.disabled = live;
+    call.disabled = live;
+    still.disabled = !live;
+    record.disabled = !live && !next.recording;
+    record.dataset.recording = next.recording ? "1" : "0";
+    record.textContent = next.recording ? "Stop clip" : "Record clip";
+    status.textContent = next.message;
+    text(root, "[data-testid=backend]", next.backend === "webgl2" ? `WebGL2${next.degraded ? " · CPU matte" : ""}` : "no WebGL2");
+    text(root, "[data-testid=fps]", next.fps.toFixed(0));
+    text(root, "[data-testid=quality]", String(next.quality));
+    text(root, "[data-testid=segment-ms]", next.segmentMs.toFixed(1));
+    text(root, "[data-testid=composite-ms]", `${next.compositeMs.toFixed(1)}${next.compositeTiming === "gpu" ? " gpu" : ""}`);
+    for (const feature of FEATURE_CONTROLS) {
+      const box = root.querySelector(`[data-testid=feature-${feature.key}]`);
+      if (box instanceof HTMLInputElement && box.checked !== next.features[feature.key]) {
+        box.checked = next.features[feature.key];
+      }
+    }
+    matte.checked = next.matteView;
+  }
+}
+
+function tallyLabel(status: StudioStatus): string {
+  if (status.indicator === "recording") return "Recording";
+  if (status.mode === "frozen") return status.indicator === "test" ? "Test input held" : "Camera on · held";
+  if (status.indicator === "camera") return "Camera on";
+  if (status.indicator === "test") return "Test input";
+  if (status.mode === "starting") return "Starting";
+  return "Camera off";
+}
+
+function required(root: ParentNode, selector: string): HTMLElement {
+  const node = root.querySelector(selector);
+  if (!(node instanceof HTMLElement)) throw new Error(`Missing ${selector}`);
+  return node;
+}
+
+function requiredButton(root: ParentNode, selector: string): HTMLButtonElement {
+  const node = root.querySelector(selector);
+  if (!(node instanceof HTMLButtonElement)) throw new Error(`Missing ${selector}`);
+  return node;
+}
+
+function text(root: ParentNode, selector: string, value: string): void {
+  const node = root.querySelector(selector);
+  if (node) node.textContent = value;
+}
+
+function download(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function stamp(): string {
+  return new Date().toISOString().replace(/[:.]/g, "-");
+}

@@ -1,0 +1,258 @@
+:root {
+  color-scheme: dark;
+  --bg: #12100e;
+  --panel: #1c1814;
+  --ink: #f3eee6;
+  --muted: #b3a79a;
+  --line: #3c342c;
+  --amber: #f0a05a;
+  --amber-deep: #8a4e22;
+  --rec: #ff4b3a;
+  --hold: #e2c15a;
+  font-family: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+button, select, label { font: inherit; }
+
+#app {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+
+.stage {
+  position: relative;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 28px 28px 36px;
+  background:
+    radial-gradient(1200px 500px at 50% 0%, rgba(240, 160, 90, 0.08), transparent 60%),
+    var(--bg);
+}
+
+.monitor {
+  width: min(1100px, 100%);
+}
+
+.monitor-bar {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 10px;
+}
+
+.word {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.word span {
+  display: block;
+  margin-top: 2px;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.tally {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #241c16;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.tally i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #6d645b;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
+
+.tally[data-state="camera"] i,
+.tally[data-state="test"] i {
+  background: var(--amber);
+  box-shadow: 0 0 10px var(--amber);
+}
+
+.tally[data-state="recording"] {
+  border-color: var(--rec);
+  color: #ffd4cf;
+}
+
+.tally[data-state="recording"] i {
+  background: var(--rec);
+  box-shadow: 0 0 10px var(--rec);
+}
+
+.tally[data-state="hold"] i { background: var(--hold); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .tally[data-state="camera"] i,
+  .tally[data-state="test"] i,
+  .tally[data-state="recording"] i {
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes pulse {
+  50% { opacity: 0.45; }
+}
+
+.frame {
+  position: relative;
+  background: #090807;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+
+canvas#program {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background: #090807;
+}
+
+.hud {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  min-width: 148px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(12, 10, 8, 0.72);
+  color: #f6f1ea;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+
+.gate {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(10, 8, 7, 0.28);
+  text-align: center;
+}
+
+.gate[hidden] { display: none; }
+
+.gate-card {
+  max-width: 420px;
+  padding: 22px 22px 18px;
+  border: 1px solid rgba(243, 238, 230, 0.16);
+  border-radius: 16px;
+  background: rgba(20, 16, 13, 0.82);
+}
+
+.gate-card p {
+  margin: 8px 0 0;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.panel {
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  padding: 22px 18px 28px;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+.panel h2 {
+  margin: 18px 0 8px;
+  font-family: "Iowan Old Style", Palatino, Georgia, serif;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.row, .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.variants { display: grid; gap: 6px; }
+
+.variants label, .checks label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 8px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.variants label:has(input:checked) { background: #2a241e; }
+
+.checks { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
+
+button, .variants label, .checks label { cursor: pointer; }
+
+button {
+  border: 1px solid var(--line);
+  background: #2a241e;
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 8px 12px;
+  font-size: 14px;
+}
+
+button.primary {
+  background: var(--amber);
+  border-color: transparent;
+  color: #2a1608;
+  font-weight: 650;
+}
+
+button:disabled { opacity: 0.45; cursor: default; }
+
+.status {
+  min-height: 2.6em;
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.fine {
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+@media (max-width: 860px) {
+  #app { grid-template-columns: 1fr; }
+  .stage { min-height: auto; padding: 16px; }
+  .panel { border-left: 0; border-top: 1px solid var(--line); }
+  .checks { grid-template-columns: 1fr; }
+}

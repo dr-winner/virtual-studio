@@ -1,0 +1,163 @@
+/**
+ * The only module allowed to touch the camera track or a raw video element.
+ * The element is never attached to the document, never captured, and never returned.
+ */
+
+type Pump = () => void;
+
+export class CaptureSession {
+  private kind: "idle" | "camera" | "file" = "idle";
+  private stream: MediaStream | null = null;
+  private video: HTMLVideoElement | null = null;
+  private reader: ReadableStreamDefaultReader<VideoFrame> | null = null;
+  private latestFrame: VideoFrame | null = null;
+  private pendingBitmap: ImageBitmap | null = null;
+  private open = false;
+  private pumpToken = 0;
+
+  get sourceKind(): "idle" | "camera" | "file" {
+    return this.kind;
+  }
+
+  async openCamera(): Promise<void> {
+    this.close();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30 },
+        },
+      });
+      this.stream = stream;
+      this.kind = "camera";
+      this.open = true;
+      const track = stream.getVideoTracks()[0];
+      if (!track) throw new Error("The camera did not provide a video track.");
+      if (typeof MediaStreamTrackProcessor !== "undefined") {
+        const processor = new MediaStreamTrackProcessor({ track });
+        this.reader = processor.readable.getReader();
+        void this.pumpFrames(this.pumpToken);
+        return;
+      }
+      await this.playDetached(stream, this.pumpToken);
+    } catch (error) {
+      this.close();
+      throw error;
+    }
+  }
+
+  async openFile(url: string): Promise<void> {
+    this.close();
+    try {
+      this.kind = "file";
+      this.open = true;
+      const video = document.createElement("video");
+      video.muted = true;
+      video.defaultMuted = true;
+      video.playsInline = true;
+      video.loop = true;
+      video.preload = "auto";
+      video.src = url;
+      this.video = video;
+      await video.play();
+      this.scheduleFile(this.pumpToken);
+    } catch (error) {
+      this.close();
+      throw error;
+    }
+  }
+
+  async take(): Promise<ImageBitmap | null> {
+    if (this.latestFrame) {
+      const frame = this.latestFrame;
+      this.latestFrame = null;
+      try {
+        return await createImageBitmap(frame);
+      } finally {
+        frame.close();
+      }
+    }
+    if (this.pendingBitmap) {
+      const bitmap = this.pendingBitmap;
+      this.pendingBitmap = null;
+      return bitmap;
+    }
+    return null;
+  }
+
+  close(): void {
+    this.open = false;
+    this.pumpToken++;
+    this.reader?.cancel().catch(() => undefined);
+    this.reader = null;
+    this.latestFrame?.close();
+    this.latestFrame = null;
+    this.pendingBitmap?.close();
+    this.pendingBitmap = null;
+    this.stream?.getTracks().forEach((track) => track.stop());
+    this.stream = null;
+    if (this.video) {
+      this.video.pause();
+      this.video.removeAttribute("src");
+      this.video.load();
+      this.video = null;
+    }
+    this.kind = "idle";
+  }
+
+  private async pumpFrames(token: number): Promise<void> {
+    const reader = this.reader;
+    if (!reader) return;
+    try {
+      while (this.open && token === this.pumpToken) {
+        const { done, value } = await reader.read();
+        if (done || !value) break;
+        if (!this.open || token !== this.pumpToken) {
+          value.close();
+          break;
+        }
+        this.latestFrame?.close();
+        this.latestFrame = value;
+      }
+    } catch {
+      // Closing the reader rejects the pending read. That is the stop path.
+    }
+  }
+
+  private async playDetached(stream: MediaStream, token: number): Promise<void> {
+    const video = document.createElement("video");
+    video.muted = true;
+    video.defaultMuted = true;
+    video.playsInline = true;
+    video.srcObject = stream;
+    this.video = video;
+    await video.play();
+    this.scheduleFile(token);
+  }
+
+  private scheduleFile(token: number): void {
+    const video = this.video;
+    if (!video) return;
+    const pump: Pump = () => {
+      if (!this.open || token !== this.pumpToken || this.video !== video) return;
+      createImageBitmap(video)
+        .then((bitmap) => {
+          if (!this.open || token !== this.pumpToken) {
+            bitmap.close();
+            return;
+          }
+          this.pendingBitmap?.close();
+          this.pendingBitmap = bitmap;
+        })
+        .catch(() => undefined);
+      if ("requestVideoFrameCallback" in video) {
+        video.requestVideoFrameCallback(() => pump());
+      } else {
+        requestAnimationFrame(pump);
+      }
+    };
+    pump();
+  }
+}
