@@ -454,25 +454,21 @@ void main() {
     deskRgb *= 1.0 - shade;
   }
 
-  // The outer fringe and a backlit rim take the plate, so the old room does not ride the hair.
+  // A brighter plate painted into the feather is the white fringe. Keep the hair's
+  // own colour there, and only borrow a plate that is not brighter than the edge.
   if (u_defringe > 0.5) {
     float outer = 1.0 - smoothstep(0.04, 0.34, a);
-    float spillMix = spill * (1.0 - smoothstep(0.32, 0.85, a));
     float edgeY = dot(cam, vec3(0.2126, 0.7152, 0.0722));
     float plateY = dot(bg, vec3(0.2126, 0.7152, 0.0722));
-    // A soft edge whose colour is not the plate's is still the old room, bright or dark.
-    float offPlate = smoothstep(0.05, 0.18, abs(edgeY - plateY));
-    // Only the outer feather. A wide band here paints the window through the face.
-    float softEdge = 1.0 - smoothstep(0.1, 0.4, a);
-    // A backlit rim is brighter than the glass. Replace it where a neighbour is
-    // already background, which keeps the solid face.
+    float brighter = smoothstep(0.02, 0.22, plateY - edgeY);
     float edgeN = texture(u_alpha, v_uv + vec2(0.0, -u_texel.y * 4.0)).r;
     edgeN = min(edgeN, texture(u_alpha, v_uv + vec2(u_texel.x * 4.0, 0.0)).r);
     edgeN = min(edgeN, texture(u_alpha, v_uv + vec2(-u_texel.x * 4.0, 0.0)).r);
     edgeN = min(edgeN, texture(u_alpha, v_uv + vec2(0.0, u_texel.y * 4.0)).r);
     float onRim = 1.0 - smoothstep(0.12, 0.6, edgeN);
     float hot = smoothstep(0.12, 0.32, edgeY - plateY) * onRim;
-    cam = mix(cam, bg, clamp(max(outer * 0.55, max(offPlate * softEdge * 0.35, hot * 0.25)), 0.0, 0.55));
+    float borrow = clamp(max(outer * 0.28, hot * 0.15), 0.0, 0.28) * (1.0 - brighter);
+    cam = mix(cam, bg, borrow);
   }
 
   vec3 fg = cam;
@@ -480,9 +476,12 @@ void main() {
   float rimWide = smoothstep(0.0, 0.12, a) * (1.0 - smoothstep(0.12, 0.62, a));
   if (u_wrapStrength > 0.001) {
     vec3 screenCol = 1.0 - (1.0 - fg) * (1.0 - plateBlur);
-    float wrapMask = clamp(rim * 0.4, 0.0, 1.0) * smoothstep(0.35, 0.7, a);
-    float behind = clamp(dot(bg, vec3(0.2126, 0.7152, 0.0722)), 0.0, 0.45);
-    fg = mix(fg, screenCol, wrapMask * min(u_wrapStrength, 0.08) * behind);
+    float wrapMask = clamp(rimWide * 0.35, 0.0, 1.0) * smoothstep(0.35, 0.7, a);
+    float behind = dot(bg, vec3(0.2126, 0.7152, 0.0722));
+    float fgY0 = dot(fg, vec3(0.2126, 0.7152, 0.0722));
+    // Scale with the plate, then drop it where the plate is brighter than the hair.
+    float notFringe = 1.0 - smoothstep(0.04, 0.28, behind - fgY0);
+    fg = mix(fg, screenCol, wrapMask * min(u_wrapStrength, 0.08) * clamp(behind, 0.0, 0.45) * notFringe);
   }
   if (u_keyLift > 0.001) {
     // A flat daylight tint. Adding the plate here stamps the mullions onto the face.
@@ -501,7 +500,8 @@ void main() {
     float bgY = dot(bg, vec3(0.2126, 0.7152, 0.0722));
     float notHot = 1.0 - smoothstep(0.02, 0.14, fgY - bgY);
     float behindRim = clamp(bgY, 0.0, 0.35);
-    fg += srgbToLinear(u_rimColor) * rim * facing * min(u_rimStrength, 0.08) * behindRim * smoothstep(0.4, 0.75, a) * notHot;
+    float notFringeRim = 1.0 - smoothstep(0.04, 0.28, bgY - fgY);
+    fg += srgbToLinear(u_rimColor) * rim * facing * min(u_rimStrength, 0.08) * behindRim * smoothstep(0.4, 0.75, a) * notHot * notFringeRim;
   }
   // A feather pixel keeps its luminance and loses the old room's chroma.
   if (a > 0.02 && a < 0.7) {
