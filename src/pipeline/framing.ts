@@ -101,28 +101,25 @@ export function hasVerticalSeam(columns: number[], minRun = 6, delta = 0.045): b
   return false;
 }
 
+/** Key light across the desk, 0–1. It depends only on x, so the subject cannot cut a seam. */
+export function deskKeyLight(screenX: number, keyX: number, keyY: number): number {
+  const len = Math.hypot(keyX, keyY);
+  const nx = len > 0.001 ? keyX / len : 0.15;
+  return Math.min(1, Math.max(0, 0.5 + (screenX - 0.5) * nx * 0.85));
+}
+
+function smooth01(edge0: number, edge1: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
 /**
  * Soft contact darkening. `body` is a blurred matte, so the shade feathers
- * past the silhouette instead of cutting a rectangle.
+ * past the silhouette instead of cutting a rectangle. Matches the compositor.
  */
-/** How much brighter or more saturated an edge band is than the interior. */
-export function edgeHalo(
-  edgeLuma: number,
-  edgeSat: number,
-  interiorLuma: number,
-  interiorSat: number,
-): { luma: number; sat: number } {
-  return { luma: edgeLuma - interiorLuma, sat: edgeSat - interiorSat };
-}
-
-/** A light fringe or a coloured rim in the hair band. */
-export function haloFlag(halo: { luma: number; sat: number }): boolean {
-  return halo.luma > 0.12 || halo.sat > 0.15;
-}
-
 export function contactShade(body: number, along: number): number {
-  const t = body <= 0.2 ? 0 : body >= 0.75 ? 1 : (body - 0.2) / 0.55;
-  return t * Math.exp(-along * 2.4) * 0.22;
+  const presence = smooth01(0.08, 0.55, body);
+  return presence * Math.exp(-along * 1.8) * 0.28;
 }
 
 /** Procedural desk shade, 0–1, shared with the compositor. No tiled photo. */

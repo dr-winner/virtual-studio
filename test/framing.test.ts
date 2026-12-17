@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   contactShade,
-  edgeHalo,
-  haloFlag,
   deskBand,
+  deskKeyLight,
   deskPlaneX,
   deskShade,
   FRAME_PRESETS,
@@ -68,22 +67,34 @@ test("the procedural desk shade has no vertical seam", () => {
   assert.equal(hasVerticalSeam(columns), false);
 });
 
-test("a bright or coloured hair fringe is flagged and a matched edge is not", () => {
-  const fringe = edgeHalo(0.72, 0.4, 0.45, 0.12);
-  assert.equal(haloFlag(fringe), true);
-  const orange = edgeHalo(0.4, 0.42, 0.38, 0.1);
-  assert.equal(haloFlag(orange), true);
-  const quiet = edgeHalo(0.4, 0.12, 0.38, 0.1);
-  assert.equal(haloFlag(quiet), false);
+test("the desk key light is continuous across the frame", () => {
+  const columns = Array.from({ length: 64 }, (_, i) => deskKeyLight((i + 0.5) / 64, 0.62, -0.48));
+  assert.equal(hasVerticalSeam(columns), false);
+  for (let i = 1; i < columns.length; i++) {
+    assert.ok(Math.abs((columns[i] ?? 0) - (columns[i - 1] ?? 0)) < 0.03, `step ${i}`);
+  }
 });
 
 test("a feathered contact shadow is not a rectangle", () => {
-  const hard = [0, 0, 0, 0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0, 0, 0, 0];
+  const hard = Array.from({ length: 64 }, (_, i) => (i >= 18 && i < 46 ? 1 : 0));
   assert.equal(hasVerticalSeam(hard, 4, 0.2), true);
-  const soft = Array.from({ length: 24 }, (_, i) => contactShade(i / 23, 0.15));
-  assert.equal(hasVerticalSeam(soft), false);
-  assert.ok(contactShade(1, 0) <= 0.22);
-  assert.ok(contactShade(0.1, 0) === 0);
+  const sigma = 7;
+  const radius = Math.ceil(sigma * 3);
+  const blurred = hard.map((_, i) => {
+    let acc = 0;
+    let weight = 0;
+    for (let k = -radius; k <= radius; k++) {
+      const w = Math.exp(-(k * k) / (2 * sigma * sigma));
+      acc += (hard[i + k] ?? 0) * w;
+      weight += w;
+    }
+    return contactShade(acc / weight, 0.08);
+  });
+  assert.equal(hasVerticalSeam(blurred), false);
+  assert.ok(contactShade(1, 0) <= 0.28 + 1e-6);
+  assert.equal(contactShade(0.05, 0), 0);
+  const ramp = Array.from({ length: 24 }, (_, i) => contactShade(i / 23, 0.15));
+  assert.equal(hasVerticalSeam(ramp), false);
 });
 
 test("a flat shade has no seam and a pasted band does", () => {
