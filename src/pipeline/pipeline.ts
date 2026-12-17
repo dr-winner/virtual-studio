@@ -83,7 +83,7 @@ export class VirtualStudio {
   private features = defaultFeatures();
   private variant: SetVariant = SETS[0]!;
   private frameId: FramePreset = DEFAULT_FRAME;
-  private deskOn = true;
+  private deskOn = false;
   private lastShoulders: number | null = null;
   private matteView = false;
   private message = "The camera stays on this machine. Nothing is uploaded.";
@@ -208,9 +208,10 @@ export class VirtualStudio {
     this.emit();
   }
 
-  /** `false` drops the desk and frames a chest-up webcam instead. */
+  /** The desk is opt-in. Off is a chest-up webcam with the crop at the frame bottom. */
   setDesk(on: boolean): void {
     this.deskOn = on;
+    this.features = { ...this.features, furniture: on };
     this.pushDeskFrame();
     this.emit();
   }
@@ -218,6 +219,10 @@ export class VirtualStudio {
   setFeatures(partial: Partial<RealismFeatures>): void {
     const cameraChanged = partial.camera !== undefined && partial.camera !== this.features.camera;
     this.features = { ...this.features, ...partial };
+    if (partial.furniture !== undefined) {
+      this.deskOn = partial.furniture;
+      this.pushDeskFrame();
+    }
     if (cameraChanged) this.resetHistory = true;
     this.emit();
   }

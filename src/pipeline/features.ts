@@ -24,7 +24,7 @@ export const DEFAULT_FEATURES: RealismFeatures = {
   defocus: true,
   grain: true,
   camera: true,
-  furniture: true,
+  furniture: false,
 };
 
 export function defaultFeatures(): RealismFeatures {

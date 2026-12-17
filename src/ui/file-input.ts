@@ -47,7 +47,16 @@ export function frameRequested(href: string): string | null {
   }
 }
 
-/** `?desk=0` frames a chest-up webcam with no desk. */
+/** `?desk=1` opts into the desk. The default is a chest-up frame. */
+export function deskRequested(href: string): boolean {
+  try {
+    return new URL(href).searchParams.get("desk") === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** `?desk=0` keeps the chest-up webcam with no desk. */
 export function deskDisabled(href: string): boolean {
   try {
     return new URL(href).searchParams.get("desk") === "0";

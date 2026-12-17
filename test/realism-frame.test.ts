@@ -8,7 +8,7 @@ import { test } from "node:test";
  */
 
 const CHROME = "/opt/google/chrome/chrome";
-const PAGE = "http://127.0.0.1:5173/?offline=1&segmenter=mediapipe-selfie";
+const PAGE = "http://127.0.0.1:5173/?offline=1&segmenter=mediapipe-selfie&desk=1";
 const DESK_EDGE = 0.86;
 
 type Shot = {

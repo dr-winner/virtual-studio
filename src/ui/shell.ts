@@ -5,7 +5,7 @@ import { SEGMENTER_CHOICES, type SegmenterChoice } from "../pipeline/segmenter.t
 import { FRAME_PRESETS, type FramePreset } from "../pipeline/framing.ts";
 import { SETS } from "../pipeline/sets.ts";
 import { DEVICE_REPORT_MS } from "../pipeline/device-report.ts";
-import { deskDisabled, fileInputUrl, frameRequested, offlineRequested, segmenterRequested } from "./file-input.ts";
+import { deskDisabled, deskRequested, fileInputUrl, frameRequested, offlineRequested, segmenterRequested } from "./file-input.ts";
 
 export function mount(root: Element): void {
   root.innerHTML = `
@@ -158,7 +158,7 @@ export function mount(root: Element): void {
     const label = document.createElement("label");
     const input = document.createElement("input");
     input.type = "checkbox";
-    input.checked = true;
+    input.checked = feature.key !== "furniture";
     input.dataset.testid = `feature-${feature.key}`;
     input.addEventListener("change", () => {
       const partial: Partial<RealismFeatures> = { [feature.key]: input.checked };
@@ -183,6 +183,7 @@ export function mount(root: Element): void {
   const requested = fileInputUrl(window.location.href);
   const rejectedInput = !requested && new URL(window.location.href).searchParams.has("input");
   if (offlineRequested(window.location.href)) studio.setOffline(true);
+  if (deskRequested(window.location.href)) studio.setDesk(true);
   if (deskDisabled(window.location.href)) studio.setDesk(false);
   const frame = frameRequested(window.location.href);
   if (frame) studio.setFrame(frame);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deskDisabled, fileInputUrl, frameRequested, offlineRequested, segmenterRequested } from "../src/ui/file-input.ts";
+import { deskDisabled, deskRequested, fileInputUrl, frameRequested, offlineRequested, segmenterRequested } from "../src/ui/file-input.ts";
 
 const page = "http://127.0.0.1:4173/";
 
@@ -26,6 +26,8 @@ test("offline and segmenter params stay on this origin", () => {
   assert.equal(frameRequested(`${page}?frame=cinema`), null);
   assert.equal(deskDisabled(`${page}?desk=0`), true);
   assert.equal(deskDisabled(page), false);
+  assert.equal(deskRequested(`${page}?desk=1`), true);
+  assert.equal(deskRequested(page), false);
   assert.equal(segmenterRequested(`${page}?segmenter=mediapipe-selfie`), "mediapipe-selfie");
   assert.equal(segmenterRequested(`${page}?segmenter=other`), null);
 });
