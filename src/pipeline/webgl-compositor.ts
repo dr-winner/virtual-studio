@@ -73,9 +73,7 @@ export class WebGL2Compositor {
   private readonly plateProg: Prog;
   private readonly fgProg: Prog;
   private plateTex: WebGLTexture | null = null;
-  private fgTex: WebGLTexture | null = null;
   private clearTex: WebGLTexture;
-  private hasFg = false;
   private cameraTex: WebGLTexture | null = null;
   private camW = 0;
   private camH = 0;
@@ -98,6 +96,7 @@ export class WebGL2Compositor {
   private keyDir: [number, number] = [0.2, -0.6];
   private wood: [number, number, number] = [0.42, 0.24, 0.11];
   private woodTex: WebGLTexture | null = null;
+  private hasWood = false;
   private timer: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null = null;
   private pendingQuery: WebGLQuery | null = null;
   private timerOpen = false;
@@ -175,20 +174,7 @@ export class WebGL2Compositor {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-  }
-
-  setForeground(bitmap: ImageBitmap | null): void {
-    const gl = this.gl;
-    if (!bitmap) {
-      this.hasFg = false;
-      return;
-    }
-    if (!this.fgTex) this.fgTex = this.emptyTexture();
-    gl.bindTexture(gl.TEXTURE_2D, this.fgTex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-    this.hasFg = true;
+    this.hasWood = true;
   }
 
   setGrade(grade: [number, number, number]): void {
@@ -389,7 +375,7 @@ export class WebGL2Compositor {
     gl.uniform1f(prog.loc.u_grainOn ?? null, on.grain ? 1 : 0);
     gl.uniform1f(prog.loc.u_matteView ?? null, frame.showMatte ? 1 : 0);
     gl.uniform1f(prog.loc.u_time ?? null, frame.time);
-    gl.uniform1f(prog.loc.u_furniture ?? null, frame.features.furniture && this.hasFg ? 1 : 0);
+    gl.uniform1f(prog.loc.u_furniture ?? null, frame.features.furniture && this.hasWood ? 1 : 0);
     gl.uniform1f(prog.loc.u_deskEdge ?? null, frame.deskEdge);
     this.attrib(prog.program);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
