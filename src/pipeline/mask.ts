@@ -195,7 +195,7 @@ export function keepCore(mask: Float32Array, w: number, h: number): void {
     }
   }
   if (keptCount < 16) return;
-  const near = dilateBinary(kept, w, h, 2);
+  const near = dilateBinary(kept, w, h, 4);
   for (let i = 0; i < mask.length; i++) {
     if (!near[i]) mask[i] = 0;
   }
