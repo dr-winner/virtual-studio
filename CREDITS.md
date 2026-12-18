@@ -28,6 +28,9 @@ Two more plates, same projection (64° horizontal, looking slightly down). The e
 | --- | --- |
 | `public/sets/office-night.jpg` | [Unfinished Office Night](https://polyhaven.com/a/unfinished_office_night) by Sergej Majboroda, Poly Haven, CC0. Tonemapped JPG, yaw 12°, pitch −16°. Downloaded 2026-12-16. |
 | `public/sets/white-studio.jpg` | [White Home Studio](https://polyhaven.com/a/white_home_studio) by Grzegorz Wronkowski, Poly Haven, CC0. Tonemapped JPG, yaw 18°, pitch −14°. Downloaded 2026-12-16. |
+| `public/sets/hotel-room.jpg` | [Hotel Room](https://polyhaven.com/a/hotel_room) by Greg Zaal, Poly Haven, CC0. Tonemapped JPG, yaw −80°, pitch −16°, 64° horizontal. Downloaded 2026-12-18. |
+| `public/sets/comfy-cafe.jpg` | [Comfy Cafe](https://polyhaven.com/a/comfy_cafe) by Sergej Majboroda, Poly Haven, CC0. Tonemapped JPG, yaw −20°, pitch −12°, 64° horizontal. Downloaded 2026-12-18. |
+| `public/sets/play-room.jpg` | [Empty Play Room](https://polyhaven.com/a/empty_play_room), photography by Greg Zaal and processing by Jarod Guest, Poly Haven, CC0. Tonemapped JPG, yaw 160°, pitch −10°, 64° horizontal. Downloaded 2026-12-18. |
 
 Their desks reuse the WoodenTable_01 wood, resampled so the far edge sits at 64% of the frame. The night desk is darkened. The studio desk is left brighter. No extra geometry was rendered.
 
