@@ -53,3 +53,22 @@ test("a blue plate is flagged when it pulls skin hue or chroma too far", () => {
   assert.ok(guarded[2] > 4, `b ${guarded[2]}`);
   assert.ok(Math.abs(guarded[0] - skin[0]) <= 10, `L ${guarded[0]}`);
 });
+
+test("dim skin does not take a cool blue shift", () => {
+  const skin: Lab = [18, 12, 16];
+  const src = labStats(Array.from({ length: 12 }, () => skin));
+  const dst = labStats(Array.from({ length: 12 }, () => [24, 4, -20] as Lab));
+  assert.ok(src && dst);
+  const transfer = labTransfer(src, dst, [12, 12, 40]);
+  const strength = 0.45;
+  const raw: Lab = [
+    skin[0] * transfer.scale[0] + transfer.shift[0],
+    skin[1] * transfer.scale[1] + transfer.shift[1],
+    skin[2] * transfer.scale[2] + transfer.shift[2],
+  ];
+  const mixedB = skin[2] + (raw[2] - skin[2]) * strength;
+  const guarded = applyLab(skin, transfer, 0.9);
+  assert.ok(mixedB < skin[2] - 2, `the unguarded plate is cool, b ${mixedB}`);
+  assert.ok(guarded[2] > mixedB + 2, `dim b ${guarded[2]} vs mixed ${mixedB}`);
+  assert.ok(guarded[2] > 8, `dim face b ${guarded[2]}`);
+});

@@ -62,7 +62,9 @@ export const TOP_CUT = 0.02;
  *
  * A source whose matte touches the top of the picture keeps scale at least 1
  * and pins that cut to y = 0, so the flat edge is the frame, not a line in
- * the room. With the desk off, the matte's bottom edge is y = 1.
+ * the room. With the desk off, the matte's bottom edge is y = 1. A chest-up
+ * subject already under 65% of the frame is not shrunk, and a wide shot under
+ * 50% is scaled up gently while the matte still fits.
  */
 export function seatBehindDesk(
   cue: PortraitCue | null,
@@ -87,10 +89,10 @@ export function seatBehindDesk(
     if (topCut || chestUp) {
       let scale: number;
       let targetY: number;
+      const matteH = Math.max(0.05, sourceBottom - sourceTop);
       if (topCut) {
-        const span = Math.max(0.05, sourceBottom - sourceTop);
         const cover = chestUp ? 1 : Math.max(hideY, 0.9);
-        scale = Math.max(1, cover / span);
+        scale = Math.max(1, cover / matteH);
         targetY = (anchorY - sourceTop) * scale;
       } else {
         scale = headTarget / Math.max(cue?.head ?? 0.2, 0.04);
@@ -100,6 +102,18 @@ export function seatBehindDesk(
           scale = headIf >= 0.2 && headIf <= 0.34 ? byShoulder : clamp(byShoulder, 0.22 / cue.head, 0.32 / cue.head);
         }
         if (cue && cue.head > 0.04) scale = clamp(scale, HEAD_MIN / cue.head, HEAD_MAX / cue.head);
+        // desk=0. A small webcam subject stays at least life size. A wide shot
+        // grows to about 1.5–1.75×, and never past the frame.
+        if (matteH < 0.65) {
+          scale = Math.max(scale, 1);
+          if (matteH < 0.5) {
+            const t = clamp((0.5 - matteH) / 0.5, 0, 1);
+            scale = Math.max(scale, 1.5 + 0.25 * t);
+          }
+          const fit = 0.98 / matteH;
+          scale = Math.min(scale, Math.max(1, fit));
+        }
+        // Feet that already sit on the source bottom stay on the frame bottom.
         targetY = 1 - (sourceBottom - anchorY) * scale;
       }
       return {

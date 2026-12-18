@@ -413,6 +413,33 @@ export function handsForward(mask: Float32Array, width: number, height: number):
   return center - outer > 0.035;
 }
 
+/** Probabilities under this are background, a chair ghost, or a dark blob. */
+export const GHOST_ALPHA = 0.3;
+
+/** Drop weak mask pixels so they cannot bridge a chair or a blob onto the body. */
+export function crushGhostAlpha(mask: Float32Array, cutoff = GHOST_ALPHA): void {
+  for (let i = 0; i < mask.length; i++) {
+    if ((mask[i] ?? 0) < cutoff) mask[i] = 0;
+  }
+}
+
+/**
+ * Confident-core curve. The refine shader's shapeAlpha() uses the same
+ * thresholds: under 0.30 is empty, 0.55 and above is opaque, and the band
+ * between is a smoothstep from 0.28 to 0.62 so the edge stays a few pixels soft.
+ */
+export function confidentCoreAlpha(alpha: number): number {
+  if (alpha < 0.3) return 0;
+  if (alpha >= 0.55) return 1;
+  const t = Math.min(1, Math.max(0, (alpha - 0.28) / (0.62 - 0.28)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Apply confidentCoreAlpha across a mask. Display still feathers in the shader. */
+export function applyConfidentCore(mask: Float32Array): void {
+  for (let i = 0; i < mask.length; i++) mask[i] = confidentCoreAlpha(mask[i] ?? 0);
+}
+
 export function confidenceToBytes(mask: Float32Array): Uint8Array {
   const bytes = new Uint8Array(mask.length);
   for (let i = 0; i < mask.length; i++) {

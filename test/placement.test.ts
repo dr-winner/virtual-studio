@@ -201,6 +201,40 @@ test("a source cut at the top stays on the frame edge and a chest-up crop sits o
   assert.ok(chestTop > 0.02, "a source that clears the top is not pinned there");
 });
 
+test("a wide chest-up subject scales up and stays flush to the bottom", () => {
+  const cue = { eyeX: 0.5, eyeY: 0.72, head: 0.46 };
+  const bounds = { x: 0.3, y: 0.56, width: 0.4, height: 0.43 };
+  const placed = seatBehindDesk(cue, bounds, loft, true, NO_DESK_FRAME, 0.62);
+  assert.ok(placed.scale >= 1.5 && placed.scale <= 1.75, `wide scale ${placed.scale}`);
+  const sourceBottom = Math.min(0.999, bounds.y + bounds.height);
+  const bottom = screenY(sourceBottom, placed.anchorY, placed.scale, placed.targetY);
+  assert.ok(Math.abs(bottom - 1) < 1e-3, `bottom ${bottom}`);
+  const top = screenY(bounds.y, placed.anchorY, placed.scale, placed.targetY);
+  assert.ok(top >= -1e-3, `top ${top} stays in the frame`);
+  const srcAtFrameTop = placed.anchorY - placed.targetY / placed.scale;
+  assert.ok(srcAtFrameTop >= -0.02, `source at the frame top is ${srcAtFrameTop}`);
+});
+
+test("a medium chest-up subject under 0.65 tall is not shrunk", () => {
+  const cue = { eyeX: 0.5, eyeY: 0.5, head: 0.5 };
+  const bounds = { x: 0.12, y: 0.36, width: 0.7, height: 0.6 };
+  const placed = seatBehindDesk(cue, bounds, loft, true, NO_DESK_FRAME, 0.8);
+  assert.ok(placed.scale >= 1, `scale ${placed.scale}`);
+  const sourceBottom = Math.min(0.999, bounds.y + bounds.height);
+  const bottom = screenY(sourceBottom, placed.anchorY, placed.scale, placed.targetY);
+  assert.ok(Math.abs(bottom - 1) < 1e-3, `bottom ${bottom}`);
+
+  const close = seatBehindDesk(
+    { eyeX: 0.5, eyeY: 0.28, head: 0.5 },
+    { x: 0.08, y: 0.04, width: 0.84, height: 0.92 },
+    loft,
+    true,
+    NO_DESK_FRAME,
+    0.7,
+  );
+  assert.ok(close.scale < 1, `a tall crop can still come in, scale ${close.scale}`);
+});
+
 test("camera match off does not move the seat", () => {
   const off = seatBehindDesk({ eyeX: 0.5, eyeY: 0.3, head: 0.2 }, { x: 0.2, y: 0.1, width: 0.4, height: 0.8 }, loft, false);
   assert.deepEqual(off, IDENTITY_PLACEMENT);

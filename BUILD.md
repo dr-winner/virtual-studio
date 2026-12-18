@@ -1,6 +1,6 @@
 # Virtual studio M0
 
-`npm test` runs the unit tests. `npm run build` writes `dist/`. `node serve.mjs` in an export pack serves that `dist/` on `0.0.0.0:$PORT`.
+`npm test` runs the unit tests. `npm run build` writes `dist/`. `node serve.mjs` in an export pack serves that `dist/` on `0.0.0.0:$PORT` and answers a single `Range: bytes=` request with `206 Partial Content`.
 
 ## Headless stepping
 

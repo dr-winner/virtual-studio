@@ -157,7 +157,16 @@ float shapeAlpha(float a) {
     float core = smoothstep(0.42, 0.7, a);
     return mix(feather, 1.0, core);
   }
-  return smoothstep(0.08, 0.62, a);
+  // confidentCoreAlpha() in mask.ts. Ghosts under 0.30 are empty and a body
+  // pixel at 0.55 or above is opaque. Between those, keep whichever is more
+  // opaque: the 0.28–0.62 smoothstep, or the previous feather. A lit face
+  // that already held must not turn into holes.
+  if (a < 0.30) return 0.0;
+  if (a >= 0.55) return 1.0;
+  float t = clamp((a - 0.28) / (0.62 - 0.28), 0.0, 1.0);
+  float curve = t * t * (3.0 - 2.0 * t);
+  float feather = smoothstep(0.08, 0.62, a);
+  return max(curve, feather);
 }
 
 void main() {
@@ -387,10 +396,50 @@ vec3 labToXyz(vec3 lab) {
   return n * vec3(0.95047, 1.0, 1.08883);
 }
 float skinMask(vec3 lab) {
-  float l = smoothstep(18.0, 32.0, lab.x) * (1.0 - smoothstep(80.0, 92.0, lab.x));
-  float a = smoothstep(2.0, 8.0, lab.y) * (1.0 - smoothstep(26.0, 34.0, lab.y));
-  float b = smoothstep(4.0, 12.0, lab.z) * (1.0 - smoothstep(32.0, 42.0, lab.z));
-  return l * a * b;
+  float l = smoothstep(10.0, 24.0, lab.x) * (1.0 - smoothstep(80.0, 92.0, lab.x));
+  float a = smoothstep(1.5, 6.0, lab.y) * (1.0 - smoothstep(26.0, 34.0, lab.y));
+  float b = smoothstep(2.0, 8.0, lab.z) * (1.0 - smoothstep(32.0, 42.0, lab.z));
+  float mask = l * a * b;
+  // Dim skin is still skin. isSkinLab() in lab.ts uses the same lower floor,
+  // otherwise a night plate pulls a dark face blue.
+  float dim = (1.0 - smoothstep(8.0, 28.0, lab.x)) * step(8.0, lab.x);
+  float dimChroma = smoothstep(1.5, 5.0, lab.y) * smoothstep(2.0, 6.0, lab.z);
+  return max(mask, dim * dimChroma);
+}
+vec2 neighborDir(int k) {
+  if (k == 0) return vec2(1.0, 0.0);
+  if (k == 1) return vec2(0.70710678, 0.70710678);
+  if (k == 2) return vec2(0.0, 1.0);
+  if (k == 3) return vec2(-0.70710678, 0.70710678);
+  if (k == 4) return vec2(-1.0, 0.0);
+  if (k == 5) return vec2(-0.70710678, -0.70710678);
+  if (k == 6) return vec2(0.0, -1.0);
+  return vec2(0.70710678, -0.70710678);
+}
+vec3 bleedInterior(vec2 uv, vec2 suv, vec3 edge, float alpha) {
+  // bleedEdge() in edge.ts. Semi-transparent fringe copies the nearest opaque
+  // interior sample within 2–4px. The alpha feather is what blends to the plate.
+  if (alpha <= 0.05 || alpha >= 0.92) return edge;
+  vec3 bestC = edge;
+  float bestA = 0.0;
+  bool found = false;
+  for (int ring = 0; ring < 2; ring++) {
+    if (found) break;
+    float dist = ring == 0 ? 2.0 : 4.0;
+    for (int k = 0; k < 8; k++) {
+      vec2 off = neighborDir(k) * u_texel * dist;
+      float aa = texture(u_alpha, uv + off).r;
+      if (aa < 0.72 || aa <= bestA) continue;
+      vec2 srcOff = off / max(u_scale, 0.2);
+      vec2 sampleUv = clamp(suv + srcOff, vec2(0.0), vec2(1.0));
+      bestC = srgbToLinear(texture(u_camera, sampleUv).rgb);
+      bestA = aa;
+      found = true;
+    }
+  }
+  if (!found) return edge;
+  float w = 1.0 - smoothstep(0.62, 0.92, alpha);
+  return mix(edge, bestC, w);
 }
 vec2 sourceUv(vec2 uv) {
   if (u_cameraMatch < 0.5) return uv;
@@ -412,6 +461,7 @@ void main() {
   bool inside = suv.x >= 0.0 && suv.y >= 0.0 && suv.x <= 1.0 && suv.y <= 1.0;
   if (!inside) a = 0.0;
   vec3 cam = inside ? srgbToLinear(texture(u_camera, suv).rgb) : vec3(0.0);
+  if (u_defringe > 0.5) cam = bleedInterior(v_uv, suv, cam, a);
 
   // Spill is the backlit rim: the edge is brighter than the hair or the coat inside it.
   float spill = 0.0;
@@ -441,7 +491,8 @@ void main() {
     float inY = dot(interior, vec3(0.2126, 0.7152, 0.0722));
     spill = smoothstep(0.045, 0.2, camY - inY);
     float mid = smoothstep(0.14, 0.4, a) * (1.0 - smoothstep(0.55, 0.82, a));
-    cam = mix(cam, interior, mid * (1.0 - spill));
+    // Do not pull a fringe back toward a brighter neighbour. That is the white halo.
+    if (inY <= camY + 0.02) cam = mix(cam, interior, mid * (1.0 - spill));
   }
 
   cam *= max(u_exposure, 0.0);
@@ -461,6 +512,17 @@ void main() {
       if (c0 > 1.0 && c1 < c0 * 0.72) lab.yz *= (c0 * 0.72) / max(c1, 1e-3);
       if (original.z > 6.0) lab.z = max(lab.z, 4.0);
       if (original.y > 4.0) lab.y = max(lab.y, 2.0);
+      // guardSkin() pulls low-luminance skin back off a cool plate. b is yellow.
+      if (original.x < 40.0 && original.z > 2.0 && lab.z < original.z) {
+        float shade = clamp((40.0 - original.x) / 28.0, 0.0, 1.0);
+        float keep = 1.0 - shade * 0.8;
+        lab.z = mix(original.z, lab.z, keep);
+      }
+      if (original.x < 32.0 && lab.y < original.y) {
+        float shade = clamp((32.0 - original.x) / 24.0, 0.0, 1.0);
+        float keep = 1.0 - shade * 0.55;
+        lab.y = mix(original.y, lab.y, keep);
+      }
     }
     lab.x = clamp(lab.x, 0.0, 100.0);
     cam = max(xyzToRgb(labToXyz(lab)), vec3(0.0));
@@ -552,8 +614,6 @@ void main() {
     float hot = smoothstep(0.02, 0.08, camY - (inY * 1.02 + wrapCap));
     float kill = clamp(band * max(spillSat, hot), 0.0, 1.0);
     cam = mix(cam, decontaminateEdge(cam, interior, bg, u_wrapStrength, a), kill);
-    float outer = 1.0 - smoothstep(0.02, 0.22, a);
-    cam = mix(cam, bg, outer * band);
   }
 
   vec3 fg = cam;

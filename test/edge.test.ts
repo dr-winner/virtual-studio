@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  bleedEdge,
   decontaminateEdge,
   edgeBandMask,
   haloFlag,
@@ -93,4 +94,27 @@ test("the compositor uses the same wrap cap and edge replacement", () => {
   assert.match(shader, /alpha < 0\.72 \|\| edgeY <= cap/);
   assert.match(shader, /mix\(a, smoothstep\(0\.02, 0\.65, a\), 0\.65\)/);
   assert.match(shader, /min\(max\(u_rimStrength, 0\.0\), 0\.05\)/);
+  assert.match(shader, /vec3 bleedInterior\(vec2 uv, vec2 suv, vec3 edge, float alpha\)/);
+  assert.match(shader, /alpha <= 0\.05 \|\| alpha >= 0\.92/);
+  assert.match(shader, /if \(a < 0\.30\) return 0\.0;/);
+  assert.match(shader, /if \(a >= 0\.55\) return 1\.0;/);
+});
+
+test("a bright fringe copies the nearest opaque interior and does not halo", () => {
+  const edge: Rgb = [0.96, 0.97, 0.98];
+  const hair: Rgb = [0.1, 0.08, 0.07];
+  const plate: Rgb = [0.9, 0.91, 0.88];
+  const far: Rgb = [0.4, 0.4, 0.4];
+  const bled = bleedEdge(edge, 0.4, [
+    { rgb: edge, alpha: 0.2, dist: 2 },
+    { rgb: hair, alpha: 0.96, dist: 2 },
+    { rgb: far, alpha: 0.99, dist: 4 },
+  ]);
+  assert.ok(Math.abs(lumaOf(bled) - lumaOf(hair)) < 0.03, `bled luma ${lumaOf(bled)}`);
+  const halo = premultiply(edge, plate, 0.4);
+  const pixel = premultiply(bled, plate, 0.4);
+  assert.ok(lumaOf(halo) > lumaOf(pixel) + 0.05, "the white wall is no longer in the fringe");
+  assert.ok(lumaOf(pixel) > lumaOf(hair) + 0.25, "partial alpha stays a blend, not a black line");
+  assert.deepEqual(bleedEdge(edge, 0.96, [{ rgb: hair, alpha: 1, dist: 2 }]), edge);
+  assert.deepEqual(bleedEdge(edge, 0.4, [{ rgb: hair, alpha: 0.99, dist: 6 }]), edge);
 });

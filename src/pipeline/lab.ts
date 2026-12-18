@@ -113,7 +113,10 @@ export function skinHue(lab: Lab): number {
 }
 
 export function isSkinLab(lab: Lab): boolean {
-  return lab[0] > 22 && lab[0] < 88 && lab[1] > 4 && lab[2] > 6;
+  if (lab[0] <= 8 || lab[0] >= 88) return false;
+  // A dim face is still skin. The night grade must not be allowed to miss it.
+  if (lab[0] < 28) return lab[1] > 2 && lab[2] > 3;
+  return lab[1] > 4 && lab[2] > 6;
 }
 
 /** How far `after` moved from a skin sample. Hue is wrapped to −π..π. */
@@ -151,6 +154,18 @@ export function guardSkin(before: Lab, after: Lab): Lab {
     out[2] = before[2] + (out[2] - before[2]) * keep;
     if (before[2] > 6) out[2] = Math.max(out[2], 4);
     if (before[1] > 4) out[1] = Math.max(out[1], 2);
+  }
+  // Low-luminance skin: a cool plate pulls b (yellow) down and the face goes
+  // muddy blue. Keep most of that yellow. The composite shader matches this.
+  if (before[0] < 40 && before[2] > 2 && out[2] < before[2]) {
+    const shade = clamp((40 - before[0]) / 28, 0, 1);
+    const keep = 1 - shade * 0.8;
+    out[2] = before[2] + (out[2] - before[2]) * keep;
+  }
+  if (before[0] < 32 && out[1] < before[1]) {
+    const shade = clamp((32 - before[0]) / 24, 0, 1);
+    const keep = 1 - shade * 0.55;
+    out[1] = before[1] + (out[1] - before[1]) * keep;
   }
   return out;
 }

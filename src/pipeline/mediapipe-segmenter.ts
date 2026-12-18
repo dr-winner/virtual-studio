@@ -1,5 +1,6 @@
 import { FilesetResolver, ImageSegmenter } from "@mediapipe/tasks-vision";
 import { boundsOf, confidenceToBytes, fillSmallHoles, invertInPlace, keepCore, keepLargestComponent, shouldInvertMask, trimForegroundProp } from "./mask.ts";
+import { applyLiftLut, buildLiftLut, meanSrgbLuma, needsLumaLift } from "./precondition.ts";
 import type { MatteTarget, PersonSegmenter, SegmenterStatus, SegmentResult } from "./segmenter.ts";
 
 const WASM_BASE = "/wasm";
@@ -19,6 +20,11 @@ export class MediaPipeSelfieSegmenter implements PersonSegmenter {
   private invertVotes = 0;
   private retuned = false;
   private fileset: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>> | null = null;
+  private probeCanvas: OffscreenCanvas | null = null;
+  private probeCtx: OffscreenCanvasRenderingContext2D | null = null;
+  private liftCanvas: OffscreenCanvas | null = null;
+  private liftCtx: OffscreenCanvasRenderingContext2D | null = null;
+  private readonly liftLut = buildLiftLut();
 
   async load(): Promise<void> {
     if (this.segmenter) return;
@@ -67,7 +73,13 @@ export class MediaPipeSelfieSegmenter implements PersonSegmenter {
     const started = performance.now();
     let result: ReturnType<ImageSegmenter["segmentForVideo"]> | null = null;
     try {
-      result = this.segmenter.segmentForVideo(frame, timestampMs);
+      const source = this.sourceForSegmenter(frame);
+      try {
+        result = this.segmenter.segmentForVideo(source, timestampMs);
+      } catch (error) {
+        if (source === frame) throw error;
+        result = this.segmenter.segmentForVideo(frame, timestampMs);
+      }
       const masks = result.confidenceMasks;
       if (!masks?.length) return null;
       let best: { data: Float32Array; width: number; height: number; score: number } | null = null;
@@ -137,6 +149,38 @@ export class MediaPipeSelfieSegmenter implements PersonSegmenter {
     this.segmenter?.close();
     this.segmenter = null;
     this.status = { ready: false, degraded: false };
+  }
+
+  /**
+   * Dim frames go to MediaPipe through a lifted offscreen canvas. The bitmap
+   * the compositor draws is not touched.
+   */
+  private sourceForSegmenter(frame: ImageBitmap): ImageBitmap | OffscreenCanvas {
+    const probeW = 96;
+    const probeH = Math.max(1, Math.round((probeW * frame.height) / Math.max(frame.width, 1)));
+    if (!this.probeCanvas || this.probeCanvas.width !== probeW || this.probeCanvas.height !== probeH) {
+      this.probeCanvas = new OffscreenCanvas(probeW, probeH);
+      this.probeCtx = this.probeCanvas.getContext("2d", { willReadFrequently: true });
+    }
+    const probe = this.probeCtx;
+    if (!probe) return frame;
+    probe.drawImage(frame, 0, 0, probeW, probeH);
+    const mean = meanSrgbLuma(probe.getImageData(0, 0, probeW, probeH).data);
+    if (!needsLumaLift(mean)) return frame;
+    const w = frame.width;
+    const h = frame.height;
+    if (w < 2 || h < 2) return frame;
+    if (!this.liftCanvas || this.liftCanvas.width !== w || this.liftCanvas.height !== h) {
+      this.liftCanvas = new OffscreenCanvas(w, h);
+      this.liftCtx = this.liftCanvas.getContext("2d", { willReadFrequently: true });
+    }
+    const ctx = this.liftCtx;
+    if (!ctx || !this.liftCanvas) return frame;
+    ctx.drawImage(frame, 0, 0, w, h);
+    const image = ctx.getImageData(0, 0, w, h);
+    applyLiftLut(image.data, this.liftLut);
+    ctx.putImageData(image, 0, 0);
+    return this.liftCanvas;
   }
 
   private applyInvert(data: Float32Array, width: number, height: number): void {

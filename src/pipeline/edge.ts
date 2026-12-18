@@ -75,6 +75,39 @@ export function featherAlpha(alpha: number): number {
   return alpha * 0.35 + smooth * 0.65;
 }
 
+export type BleedNeighbor = { rgb: Rgb; alpha: number; dist: number };
+
+/**
+ * How much of a semi-transparent edge pixel is replaced by interior colour.
+ * Opaque cores stay put. The compositor's bleedInterior() uses the same ramp.
+ */
+export function bleedWeight(alpha: number): number {
+  if (alpha <= 0.05 || alpha >= 0.92) return 0;
+  if (alpha <= 0.62) return 1;
+  const t = Math.min(1, Math.max(0, (alpha - 0.62) / (0.92 - 0.62)));
+  const s = t * t * (3 - 2 * t);
+  return 1 - s;
+}
+
+/**
+ * Inward foreground bleed. A fringe pixel takes the nearest opaque neighbour
+ * inside 2–4px (highest alpha on that ring) so a bright wall does not stay
+ * in the unpremultiplied colour. Alpha is unchanged; premultiply does the blend.
+ */
+export function bleedEdge(edge: Rgb, alpha: number, neighbors: BleedNeighbor[]): Rgb {
+  const w = bleedWeight(alpha);
+  if (w <= 0) return edge;
+  let best: BleedNeighbor | null = null;
+  for (const n of neighbors) {
+    if (n.dist < 2 || n.dist > 4 || n.alpha < 0.72) continue;
+    const nearer = !best || n.dist < best.dist - 0.01;
+    const higher = !!best && Math.abs(n.dist - best.dist) <= 0.01 && n.alpha > best.alpha;
+    if (nearer || higher) best = n;
+  }
+  if (!best) return edge;
+  return [0, 1, 2].map((i) => (edge[i] ?? 0) * (1 - w) + (best!.rgb[i] ?? 0) * w) as Rgb;
+}
+
 /** Premultiplied composite: foreground times alpha, plate times the rest. */
 export function premultiply(fg: Rgb, plate: Rgb, alpha: number): Rgb {
   const a = featherAlpha(alpha);
