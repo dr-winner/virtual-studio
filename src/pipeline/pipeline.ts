@@ -139,16 +139,46 @@ export class VirtualStudio {
   } | null = null;
   private readyPromise: Promise<void> | null = null;
   private readonly listeners = new Set<(status: StudioStatus) => void>();
+  private stepLock = false;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
     segmenter?: PersonSegmenter,
   ) {
     this.output = new ProgramOutput(canvas);
+    addEventListener("vs-step", this.onStepEvent);
     if (segmenter) {
       this.segmenter = segmenter;
       this.segmenters.set(segmenter.id, segmenter);
       if (segmenter.id === "modnet" || segmenter.id === "mediapipe-selfie") this.segmenterChoice = segmenter.id;
+    }
+  }
+
+  /**
+   * Offline contract. Dispatch `vs-step` with `{ time, ready }`. `ready` is a
+   * promise that resolves after the decoded frame at `time` has been segmented
+   * and drawn. The temporal blend steps by the media delta, not wall time.
+   */
+  private readonly onStepEvent = (event: Event): void => {
+    const detail = (event as CustomEvent<{ time?: number; ready?: Promise<void> }>).detail;
+    if (!detail || typeof detail.time !== "number") return;
+    detail.ready = this.step(detail.time);
+  };
+
+  async step(time: number): Promise<void> {
+    await this.ensureReady();
+    this.stepLock = true;
+    try {
+      while (this.busy) await new Promise((resolve) => setTimeout(resolve, 10));
+      await this.capture.seekFile(time);
+      this.busy = true;
+      try {
+        await this.tick(performance.now());
+      } finally {
+        this.busy = false;
+      }
+    } finally {
+      this.stepLock = false;
     }
   }
 
@@ -497,6 +527,7 @@ export class VirtualStudio {
       this.raf = requestAnimationFrame(loop);
       if (!this.running || this.busy) return;
       const minDt = 1000 / qualitySettings(this.quality.level).targetFps;
+      if (this.stepLock) return;
       if (now - this.lastTick < minDt - 1) return;
       this.busy = true;
       void this.tick(now).finally(() => {
@@ -518,7 +549,7 @@ export class VirtualStudio {
     const gen = this.historyGen;
     const bitmap = await this.capture.take();
     if (!bitmap) {
-      if (now - this.lastBitmapAt > 700 && now - this.lastMissAt > 700) {
+      if (!this.capture.isSeeking && now - this.lastBitmapAt > 700 && now - this.lastMissAt > 700) {
         this.lastMissAt = now;
         this.fail = noteDrop(this.fail, now);
         this.afterDrop();
@@ -531,7 +562,7 @@ export class VirtualStudio {
     let dt = Math.min(0.25, Math.max(1 / 120, rawMs / 1000));
     if (clock) {
       dt = mediaStepSeconds(this.lastMediaTime, clock.time, clock.duration);
-      if (this.lastMediaTime !== null && dt > 0.25) this.resetHistory = true;
+      if (!this.offline && this.lastMediaTime !== null && dt > 0.25) this.resetHistory = true;
       this.lastMediaTime = clock.time;
     }
     this.lastTick = now;
@@ -556,7 +587,9 @@ export class VirtualStudio {
         inferenceMs = result.inferenceMs;
         this.lastSegmentMs = inferenceMs;
         const sil = silhouetteOf(result.confidence, result.maskWidth, result.maskHeight);
-        const review = reviewSilhouette(this.held?.sil ?? null, sil, this.streak);
+        const review = this.offline
+          ? { accept: true, streak: [] as typeof this.streak }
+          : reviewSilhouette(this.held?.sil ?? null, sil, this.streak);
         this.streak = review.streak;
         let confidence = result.confidence;
         let maskW = result.maskWidth;

@@ -14,6 +14,14 @@ export class CaptureSession {
   private pendingBitmap: ImageBitmap | null = null;
   private open = false;
   private pumpToken = 0;
+  private seeking = false;
+  /** After a seek, ignore further decoded frames so the stepped picture stays. */
+  private hold = false;
+
+  /** True while a file seek is waiting for the decoded frame. */
+  get isSeeking(): boolean {
+    return this.seeking;
+  }
 
   get sourceKind(): "idle" | "camera" | "file" {
     return this.kind;
@@ -85,7 +93,67 @@ export class CaptureSession {
     };
   }
 
+  /**
+   * Pause on `time`, wait until that frame is decoded, and queue it as the
+   * next bitmap. Headless stepping awaits this before segmenting.
+   */
+  seekFile(time: number): Promise<void> {
+    const video = this.video;
+    if (!video || !this.open || this.kind !== "file") return Promise.resolve();
+    this.seeking = true;
+    this.hold = true;
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        createImageBitmap(video)
+          .then((bitmap) => {
+            this.seeking = false;
+            if (!this.open) {
+              bitmap.close();
+              resolve();
+              return;
+            }
+            this.pendingBitmap?.close();
+            this.pendingBitmap = bitmap;
+            resolve();
+          })
+          .catch(() => {
+            this.seeking = false;
+            resolve();
+          });
+      };
+      const arm = () => {
+        if (typeof video.requestVideoFrameCallback === "function") {
+          const timer = window.setTimeout(finish, 150);
+          video.requestVideoFrameCallback(() => {
+            window.clearTimeout(timer);
+            finish();
+          });
+        } else {
+          finish();
+        }
+      };
+      video.pause();
+      if (Math.abs(video.currentTime - time) < 1e-3 && video.readyState >= 2) {
+        arm();
+        return;
+      }
+      const onSeeked = () => arm();
+      video.addEventListener("seeked", onSeeked, { once: true });
+      try {
+        video.currentTime = time;
+      } catch {
+        video.removeEventListener("seeked", onSeeked);
+        this.seeking = false;
+        resolve();
+      }
+    });
+  }
+
   async take(): Promise<ImageBitmap | null> {
+    if (this.seeking) return null;
     if (this.latestFrame) {
       const frame = this.latestFrame;
       this.latestFrame = null;
@@ -105,6 +173,8 @@ export class CaptureSession {
 
   close(): void {
     this.open = false;
+    this.seeking = false;
+    this.hold = false;
     this.pumpToken++;
     this.reader?.cancel().catch(() => undefined);
     this.reader = null;
@@ -145,11 +215,9 @@ export class CaptureSession {
 
   /** A test freezes one file frame without putting the raw video in the page. */
   private onFreeze = (event: Event): void => {
-    const video = this.video;
     const time = (event as CustomEvent<number>).detail;
-    if (!video || typeof time !== "number") return;
-    video.pause();
-    video.currentTime = time;
+    if (typeof time !== "number") return;
+    void this.seekFile(time);
   };
 
   private async playDetached(stream: MediaStream, token: number): Promise<void> {
@@ -170,7 +238,7 @@ export class CaptureSession {
       if (!this.open || token !== this.pumpToken || this.video !== video) return;
       createImageBitmap(video)
         .then((bitmap) => {
-          if (!this.open || token !== this.pumpToken) {
+          if (!this.open || token !== this.pumpToken || this.seeking || this.hold) {
             bitmap.close();
             return;
           }

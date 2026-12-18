@@ -99,10 +99,11 @@ async function waitLive(page: Page): Promise<void> {
 }
 
 async function seek(page: Page, time: number): Promise<void> {
-  await page.evaluate((t) => {
-    window.dispatchEvent(new CustomEvent("vs-freeze", { detail: t }));
+  await page.evaluate(async (t) => {
+    const detail: { time: number; ready: Promise<void> | null } = { time: t, ready: null };
+    window.dispatchEvent(new CustomEvent("vs-step", { detail }));
+    await detail.ready;
   }, time);
-  await new Promise((r) => setTimeout(r, 1200));
 }
 
 async function measure(page: Page, time: number): Promise<Metrics> {
@@ -123,7 +124,7 @@ async function measure(page: Page, time: number): Promise<Metrics> {
     held.__color = await read(canvas);
   });
   await page.click("[data-testid=view-matte]");
-  await seek(page, time + 0.04);
+  await seek(page, time);
   const metrics = await page.evaluate(async () => {
     const read = async (canvas: HTMLCanvasElement) => {
       const snap = new Image();
