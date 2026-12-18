@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { boundsOf, fillSmallHoles, handsForward, keepCore, keepLargestComponent, portraitCue, shouldInvertMask, trimForegroundProp } from "../src/pipeline/mask.ts";
 import { deskSampleY, IDENTITY_PLACEMENT, placementFor, screenY, seatBehindDesk } from "../src/pipeline/placement.ts";
+import { NO_DESK_FRAME } from "../src/pipeline/framing.ts";
 import { SETS } from "../src/pipeline/sets.ts";
 
 test("bounds and invert follow a centered person", () => {
@@ -63,6 +64,20 @@ test("a hole in the torso is filled and a bridged chair is dropped", () => {
   keepCore(bridged, w, h);
   assert.ok(bridged[20 * w + 16]! > 0.8);
   assert.equal(bridged[16 * w + 32], 0);
+
+  const neck = new Float32Array(w * h);
+  for (let y = 8; y < 40; y++) {
+    for (let x = 6; x <= 20; x++) neck[y * w + x] = 0.95;
+  }
+  for (let y = 18; y <= 20; y++) {
+    for (let x = 21; x <= 23; x++) neck[y * w + x] = 0.9;
+  }
+  for (let y = 10; y < 30; y++) {
+    for (let x = 24; x < 42; x++) neck[y * w + x] = 0.9;
+  }
+  keepCore(neck, w, h);
+  assert.ok(neck[24 * w + 12]! > 0.8, "the body stays");
+  assert.equal(neck[18 * w + 32], 0, "a chair on a narrow neck is dropped");
 });
 
 test("camera match off is identity, on scales to the target height", () => {
@@ -156,7 +171,8 @@ test("there are a dim office and a bright room, each with a desk", () => {
   const ids = SETS.map((set) => set.id);
   assert.ok(ids.includes("office-night"));
   assert.ok(ids.includes("white-studio"));
-  assert.ok(SETS.length >= 4);
+  assert.ok(SETS.length >= 6);
+  for (const id of ["hotel-room", "comfy-cafe", "play-room"]) assert.ok(ids.includes(id), id);
   for (const set of SETS) {
     assert.ok(set.plateUrl.startsWith("/sets/"));
     assert.ok(set.foregroundUrl.startsWith("/sets/"));
@@ -164,6 +180,25 @@ test("there are a dim office and a bright room, each with a desk", () => {
     assert.ok(set.pitchDeg < 0, set.id);
     assert.ok(set.woodTop > 0.5 && set.woodTop < 0.95, set.id);
   }
+});
+
+test("a source cut at the top stays on the frame edge and a chest-up crop sits on the bottom", () => {
+  const cut = { eyeX: 0.5, eyeY: 0.22, head: 0.28 };
+  const cutBounds = { x: 0.15, y: 0, width: 0.6, height: 0.72 };
+  const pinned = seatBehindDesk(cut, cutBounds, loft, true, NO_DESK_FRAME, 0.5);
+  assert.ok(pinned.scale >= 1, `scale ${pinned.scale}`);
+  const top = screenY(cutBounds.y, pinned.anchorY, pinned.scale, pinned.targetY);
+  const bottom = screenY(cutBounds.y + cutBounds.height, pinned.anchorY, pinned.scale, pinned.targetY);
+  assert.ok(Math.abs(top) < 1e-3, `top cut at ${top}`);
+  assert.ok(Math.abs(bottom - 1) < 1e-3, `bottom ${bottom}`);
+
+  const floating = { eyeX: 0.48, eyeY: 0.32, head: 0.24 };
+  const short = { x: 0.25, y: 0.12, width: 0.5, height: 0.5 };
+  const chest = seatBehindDesk(floating, short, loft, true, NO_DESK_FRAME, 0.46);
+  const chestBottom = screenY(short.y + short.height, chest.anchorY, chest.scale, chest.targetY);
+  assert.ok(Math.abs(chestBottom - 1) < 1e-3, `chest-up bottom ${chestBottom}`);
+  const chestTop = screenY(short.y, chest.anchorY, chest.scale, chest.targetY);
+  assert.ok(chestTop > 0.02, "a source that clears the top is not pinned there");
 });
 
 test("camera match off does not move the seat", () => {

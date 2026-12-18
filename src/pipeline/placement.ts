@@ -52,10 +52,17 @@ export function deskSampleY(screenY: number, deskEdge: number, woodTop: number):
 const HEAD_MIN = 0.2;
 const HEAD_MAX = 0.32;
 
+/** A matte that starts this close to the source top is a flat camera cut. */
+export const TOP_CUT = 0.02;
+
 /**
  * Sit the person behind the desk. Head scale stays in a plausible band when it
  * can, and the crop's bottom edge is pushed to or below the desk line so a
  * hard cut is never left in the room.
+ *
+ * A source whose matte touches the top of the picture keeps scale at least 1
+ * and pins that cut to y = 0, so the flat edge is the frame, not a line in
+ * the room. With the desk off, the matte's bottom edge is y = 1.
  */
 export function seatBehindDesk(
   cue: PortraitCue | null,
@@ -69,7 +76,42 @@ export function seatBehindDesk(
   const deskEdge = frame?.deskFar ?? target.deskEdge;
   const headTarget = frame?.head ?? target.targetHead;
   const eyeTarget = frame?.eyeY ?? target.targetEyeY;
-  const hideY = deskEdge > 1 ? 0.99 : Math.min(0.992, deskEdge + 0.02);
+  const hideY = deskEdge > 1 ? 1 : Math.min(0.992, deskEdge + 0.02);
+  const chestUp = deskEdge > 1;
+  if (bounds && bounds.height > 0.05) {
+    const sourceTop = bounds.y;
+    const sourceBottom = Math.min(0.999, bounds.y + bounds.height);
+    const topCut = sourceTop <= TOP_CUT;
+    const anchorY = cue && cue.head > 0.04 ? cue.eyeY : sourceTop + (sourceBottom - sourceTop) * 0.42;
+    const anchorX = cue && cue.head > 0.04 ? cue.eyeX : bounds.x + bounds.width / 2;
+    if (topCut || chestUp) {
+      let scale: number;
+      let targetY: number;
+      if (topCut) {
+        const span = Math.max(0.05, sourceBottom - sourceTop);
+        const cover = chestUp ? 1 : Math.max(hideY, 0.9);
+        scale = Math.max(1, cover / span);
+        targetY = (anchorY - sourceTop) * scale;
+      } else {
+        scale = headTarget / Math.max(cue?.head ?? 0.2, 0.04);
+        if (frame && sourceShoulders && sourceShoulders > 0.08 && cue && cue.head > 0.04) {
+          const byShoulder = frame.shoulders / sourceShoulders;
+          const headIf = cue.head * byShoulder;
+          scale = headIf >= 0.2 && headIf <= 0.34 ? byShoulder : clamp(byShoulder, 0.22 / cue.head, 0.32 / cue.head);
+        }
+        if (cue && cue.head > 0.04) scale = clamp(scale, HEAD_MIN / cue.head, HEAD_MAX / cue.head);
+        targetY = 1 - (sourceBottom - anchorY) * scale;
+      }
+      return {
+        scale: clamp(scale, topCut ? 1 : 0.28, 4.5),
+        anchorX,
+        anchorY,
+        targetX: 0.5,
+        targetY,
+        perspective: target.perspective,
+      };
+    }
+  }
   if (cue && cue.head > 0.04 && bounds && bounds.height > 0.05) {
     const sourceBottom = Math.min(0.999, bounds.y + bounds.height);
     const span = sourceBottom - cue.eyeY;
