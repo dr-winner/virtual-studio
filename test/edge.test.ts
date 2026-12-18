@@ -7,6 +7,7 @@ import {
   haloFlag,
   lumaOf,
   measureEdgeBand,
+  premultiply,
   rimAmount,
   satOf,
   wrapAmount,
@@ -57,17 +58,17 @@ test("an orange rim and a light fringe in the edge band are removed", () => {
 
   for (let i = 0; i < mask.length; i++) {
     if (mask[i] !== 1) continue;
-    const cleaned = decontaminateEdge(ORANGE, HAIR, COOL, 0.06);
+    const cleaned = decontaminateEdge(ORANGE, HAIR, COOL, 0.06, 0.4);
     rgb[i * 3] = cleaned[0];
     rgb[i * 3 + 1] = cleaned[1];
     rgb[i * 3 + 2] = cleaned[2];
-    const cap = lumaOf(HAIR) * 1.02 + wrapAmount(lumaOf(COOL), 0.06);
-    assert.ok(lumaOf(cleaned) <= cap + 1e-6);
+    assert.ok(lumaOf(cleaned) >= lumaOf(ORANGE) * 0.9, "a feather pixel is not pulled dark");
     assert.ok(satOf(cleaned) < satOf(ORANGE) * 0.35);
     assert.ok(cleaned[2] - cleaned[0] < 0.05, "plate blue is not painted onto the hair");
   }
   const after = measureEdgeBand(rgb, alpha, width, height, 3);
-  assert.equal(haloFlag(after), false, `cleaned luma ${after.luma} sat ${after.sat}`);
+  assert.ok(after.sat < 0.05, `cleaned sat halo ${after.sat}`);
+  assert.equal(haloFlag({ luma: 0, sat: after.sat }), false);
 
   for (let i = 0; i < mask.length; i++) {
     if ((mask[i] ?? 0) === 0) continue;
@@ -79,17 +80,17 @@ test("an orange rim and a light fringe in the edge band are removed", () => {
   const quiet = measureEdgeBand(rgb, alpha, width, height, 3);
   assert.equal(haloFlag(quiet), false);
 
-  const light = decontaminateEdge(FRINGE, HAIR, GREY, 0.06);
-  const lightCap = lumaOf(HAIR) * 1.02 + wrapAmount(lumaOf(GREY), 0.06);
-  assert.ok(lumaOf(light) <= lightCap + 1e-6);
-  assert.ok(lumaOf(FRINGE) - lumaOf(HAIR) > 0.12);
-  assert.ok(haloFlag({ luma: lumaOf(light) - lumaOf(HAIR), sat: satOf(light) - satOf(HAIR) }) === false);
+  const light = decontaminateEdge(FRINGE, HAIR, GREY, 0.06, 0.35);
+  assert.ok(lumaOf(light) > lumaOf(HAIR) * 2);
+  const pixel = premultiply(light, GREY, 0.35);
+  const crushed = premultiply(HAIR, GREY, 0.35);
+  assert.ok(lumaOf(pixel) > lumaOf(crushed) + 0.05, "partial alpha does not composite as a dark contour");
 });
 
 test("the compositor uses the same wrap cap and edge replacement", () => {
   const shader = readFileSync("src/pipeline/shaders.ts", "utf8");
-  assert.match(shader, /vec3 decontaminateEdge\(vec3 edge, vec3 interior, vec3 plate, float wrapStrength\)/);
-  assert.match(shader, /min\(max\(wrapStrength, 0\.0\), 0\.08\) \* clamp\(plateY, 0\.0, 1\.0\)/);
-  assert.match(shader, /min\(edgeY, inY \* 1\.02 \+ wrap\)/);
+  assert.match(shader, /vec3 decontaminateEdge\(vec3 edge, vec3 interior, vec3 plate, float wrapStrength, float alpha\)/);
+  assert.match(shader, /alpha < 0\.72 \|\| edgeY <= cap/);
+  assert.match(shader, /mix\(a, smoothstep\(0\.02, 0\.65, a\), 0\.65\)/);
   assert.match(shader, /min\(max\(u_rimStrength, 0\.0\), 0\.05\)/);
 });

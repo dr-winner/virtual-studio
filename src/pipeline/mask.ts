@@ -170,10 +170,18 @@ function dilateBinary(src: Uint8Array, w: number, h: number, radius: number): Ui
  */
 export function keepCore(mask: Float32Array, w: number, h: number): void {
   const core = new Uint8Array(mask.length);
-  for (let i = 0; i < mask.length; i++) if ((mask[i] ?? 0) >= 0.5) core[i] = 1;
-  const eroded = erodeBinary(core, w, h);
+  for (let i = 0; i < mask.length; i++) if ((mask[i] ?? 0) >= 0.32) core[i] = 1;
+  // Two erosions break a neck a few pixels wide (a chair fused to a shoulder
+  // or a curl) without requiring the bridge to be a single pixel.
+  let eroded = erodeBinary(core, w, h);
+  eroded = erodeBinary(eroded, w, h);
   let erodedCount = 0;
   for (let i = 0; i < eroded.length; i++) erodedCount += eroded[i] ?? 0;
+  if (erodedCount < 16) {
+    eroded = erodeBinary(core, w, h);
+    erodedCount = 0;
+    for (let i = 0; i < eroded.length; i++) erodedCount += eroded[i] ?? 0;
+  }
   if (erodedCount < 16) return;
   const tmp = new Float32Array(mask.length);
   for (let i = 0; i < eroded.length; i++) if (eroded[i]) tmp[i] = 1;
@@ -187,7 +195,7 @@ export function keepCore(mask: Float32Array, w: number, h: number): void {
     }
   }
   if (keptCount < 16) return;
-  const near = dilateBinary(kept, w, h, 3);
+  const near = dilateBinary(kept, w, h, 2);
   for (let i = 0; i < mask.length; i++) {
     if (!near[i]) mask[i] = 0;
   }

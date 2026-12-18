@@ -346,12 +346,15 @@ vec3 deskWood(sampler2D woodTex, sampler2D plateTex, vec2 uv, vec2 keyDir, float
   lin += vec3(0.025) * lip * mix(0.75, 1.0, lit);
   return lin * grade;
 }
-vec3 decontaminateEdge(vec3 edge, vec3 interior, vec3 plate, float wrapStrength) {
+vec3 decontaminateEdge(vec3 edge, vec3 interior, vec3 plate, float wrapStrength, float alpha) {
   float inY = luma3(interior);
   float plateY = luma3(plate);
   float edgeY = luma3(edge);
   float wrap = min(max(wrapStrength, 0.0), 0.08) * clamp(plateY, 0.0, 1.0);
-  float y = min(edgeY, inY * 1.02 + wrap);
+  float cap = inY * 1.02 + wrap;
+  // Feather pixels keep their light. Copying a dark interior onto partial
+  // alpha is the black contour. decontaminateEdge() in edge.ts is the same rule.
+  float y = (alpha < 0.72 || edgeY <= cap) ? edgeY : mix(edgeY, cap, 0.45);
   vec3 chroma = (interior - vec3(inY)) * 0.92;
   return max(vec3(y) + chroma, vec3(0.0));
 }
@@ -548,7 +551,7 @@ void main() {
     float wrapCap = min(max(u_wrapStrength, 0.0), 0.08) * clamp(plateYb, 0.0, 1.0);
     float hot = smoothstep(0.02, 0.08, camY - (inY * 1.02 + wrapCap));
     float kill = clamp(band * max(spillSat, hot), 0.0, 1.0);
-    cam = mix(cam, decontaminateEdge(cam, interior, bg, u_wrapStrength), kill);
+    cam = mix(cam, decontaminateEdge(cam, interior, bg, u_wrapStrength, a), kill);
     float outer = 1.0 - smoothstep(0.02, 0.22, a);
     cam = mix(cam, bg, outer * band);
   }
@@ -560,9 +563,6 @@ void main() {
     float wrapAmt = min(max(u_wrapStrength, 0.0), 0.08) * clamp(plateY, 0.0, 1.0);
     vec3 screenCol = 1.0 - (1.0 - fg) * (1.0 - plateBlur);
     fg = mix(fg, screenCol, rimMask * smoothstep(0.45, 0.9, band) * wrapAmt);
-    float fgY = luma3(fg);
-    float capY = luma3(interior) * 1.02 + wrapAmt;
-    if (fgY > capY && band > 0.6) fg *= capY / max(fgY, 1e-4);
   }
   if (u_keyLift > 0.001) {
     // A flat daylight tint. Adding the plate here stamps the mullions onto the face.
@@ -583,12 +583,12 @@ void main() {
     float headroom = clamp(plateY - fgY, 0.0, 0.25);
     float rimAmt = strength * behind * headroom;
     fg += srgbToLinear(u_rimColor) * rimMask * facing * rimAmt * band;
-    fgY = luma3(fg);
-    float capY = luma3(interior) * 1.02 + min(max(u_wrapStrength, 0.0), 0.08) * clamp(plateY, 0.0, 1.0) + rimAmt;
-    if (fgY > capY) fg *= capY / max(fgY, 1e-4);
   }
 
-  vec3 outLin = fg * a + bg * (1.0 - a);
+  // Premultiplied composite. The feather is a soft ramp so a 1px alpha step
+  // does not draw a dark line. Matte view still shows the raw alpha.
+  float aSoft = mix(a, smoothstep(0.02, 0.65, a), 0.65);
+  vec3 outLin = fg * aSoft + bg * (1.0 - aSoft);
   // One desk across the whole width. Hands that rest on it cover the wood;
   // everywhere else the wood is the same colour, including under the torso.
   float centerArms = smoothstep(0.18, 0.32, v_uv.x) * (1.0 - smoothstep(0.68, 0.82, v_uv.x));

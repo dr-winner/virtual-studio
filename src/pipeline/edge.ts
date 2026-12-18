@@ -48,22 +48,37 @@ export function haloFlag(halo: { luma: number; sat: number }): boolean {
 }
 
 /**
- * Replace an edge pixel so the source background cannot sit on the hair.
- * Chroma comes from the interior only. The plate's colour is not mixed back
- * in. Luma cannot exceed the interior plus a wrap scaled by the plate.
+ * Unpremultiplied edge colour. Chroma comes from the interior. A feather
+ * pixel (alpha under 0.72) keeps its own luminance so a dark neighbour is
+ * not copied onto a partial alpha and drawn as a black contour. A nearly
+ * opaque spill only eases part of the way toward the interior.
  */
-export function decontaminateEdge(edge: Rgb, interior: Rgb, plate: Rgb, wrapStrength: number): Rgb {
+export function decontaminateEdge(edge: Rgb, interior: Rgb, plate: Rgb, wrapStrength: number, alpha = 1): Rgb {
   const inY = lumaOf(interior);
   const plateY = lumaOf(plate);
   const edgeY = lumaOf(edge);
   const wrap = wrapAmount(plateY, wrapStrength);
-  const y = Math.min(edgeY, inY * 1.02 + wrap);
+  const cap = inY * 1.02 + wrap;
+  const y = alpha < 0.72 || edgeY <= cap ? edgeY : edgeY * 0.55 + cap * 0.45;
   const out: Rgb = [0, 0, 0];
   for (let i = 0; i < 3; i++) {
     const chroma = (interior[i]! - inY) * 0.92;
     out[i] = Math.max(0, y + chroma);
   }
   return out;
+}
+
+/** Soft ramp shared with the compositor. The core stays opaque. */
+export function featherAlpha(alpha: number): number {
+  const t = Math.min(1, Math.max(0, (alpha - 0.02) / 0.63));
+  const smooth = t * t * (3 - 2 * t);
+  return alpha * 0.35 + smooth * 0.65;
+}
+
+/** Premultiplied composite: foreground times alpha, plate times the rest. */
+export function premultiply(fg: Rgb, plate: Rgb, alpha: number): Rgb {
+  const a = featherAlpha(alpha);
+  return [0, 1, 2].map((i) => (fg[i] ?? 0) * a + (plate[i] ?? 0) * (1 - a)) as Rgb;
 }
 
 /**
