@@ -1,3 +1,5 @@
+import { SETS } from "../pipeline/sets.ts";
+
 /**
  * `?input=` plays a video instead of the camera.
  * The page CSP only allows media from this origin, so a remote URL is refused
@@ -62,6 +64,17 @@ export function deskDisabled(href: string): boolean {
     return new URL(href).searchParams.get("desk") === "0";
   } catch {
     return false;
+  }
+}
+
+/** `?set=` selects a plate by id. An unknown id stays on the default set. */
+export function setRequested(href: string): string | null {
+  try {
+    const value = new URL(href).searchParams.get("set");
+    if (!value || !SETS.some((set) => set.id === value)) return null;
+    return value;
+  } catch {
+    return null;
   }
 }
 

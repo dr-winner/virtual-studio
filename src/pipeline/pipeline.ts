@@ -8,7 +8,8 @@ import { labTransfer, lerpLab, type Lab, type LabStats } from "./lab.ts";
 import { chooseLight, gradePlate, linearToLab, LIGHTS, type LightChoice, type LightId } from "./light.ts";
 import { confidenceToBytes, handsForward, portraitCue, shoulderSpan, type Bounds, type PortraitCue } from "./mask.ts";
 import { ProgramOutput } from "./output.ts";
-import { IDENTITY_PLACEMENT, lerpPlacement, seatBehindDesk, type Placement } from "./placement.ts";
+import { IDENTITY_PLACEMENT, stepPlacement, type MatteHeightHold, type Placement } from "./placement.ts";
+import { createPlateGate, decodePlateBitmap, requestPlate, type PlateGate } from "./plate-gate.ts";
 import { initialQuality, qualitySettings, stepQuality, type QualityClock, type QualityLevel } from "./quality.ts";
 import {
   createSegmenter,
@@ -97,6 +98,8 @@ export class VirtualStudio {
   private lastBounds: Bounds | null = null;
   private lastCue: PortraitCue | null = null;
   private placement: Placement = { ...IDENTITY_PLACEMENT };
+  private matteHeightHold: MatteHeightHold = { height: null };
+  private readonly plateGate: PlateGate = createPlateGate();
   private labScale: Lab = [1, 1, 1];
   private labShift: Lab = [0, 0, 0];
   private plateStats = new Map<string, { lab: LabStats; noise: number; linearMean: [number, number, number]; keyLinear: [number, number, number] }>();
@@ -156,8 +159,9 @@ export class VirtualStudio {
 
   /**
    * Offline contract. Dispatch `vs-step` with `{ time, ready }`. `ready` is a
-   * promise that resolves after the decoded frame at `time` has been segmented
-   * and drawn. The temporal blend steps by the media delta, not wall time.
+   * promise that resolves after the selected set plate has been decoded and
+   * uploaded, and the decoded frame at `time` has been segmented and drawn.
+   * The temporal blend steps by the media delta, not wall time.
    */
   private readonly onStepEvent = (event: Event): void => {
     const detail = (event as CustomEvent<{ time?: number; ready?: Promise<void> }>).detail;
@@ -167,6 +171,7 @@ export class VirtualStudio {
 
   async step(time: number): Promise<void> {
     await this.ensureReady();
+    await this.plateGate.pending;
     this.stepLock = true;
     try {
       while (this.busy) await new Promise((resolve) => setTimeout(resolve, 10));
@@ -229,7 +234,8 @@ export class VirtualStudio {
 
   setVariant(id: string): void {
     this.variant = setById(id);
-    void this.loadPlate(this.variant);
+    if (!this.compositor) return;
+    this.queuePlate();
   }
 
   setFrame(id: string): void {
@@ -405,6 +411,7 @@ export class VirtualStudio {
       return;
     }
     this.running = true;
+    this.matteHeightHold = { height: null };
     this.lastMediaTime = null;
     this.lastBitmapAt = performance.now();
     this.lastTick = this.lastBitmapAt;
@@ -440,6 +447,7 @@ export class VirtualStudio {
     this.segmenterRuntime = name === "modnet" ? (webgpu ? "webgpu" : "wasm") : "mediapipe";
     this.resetHistory = true;
     this.historyGen++;
+    this.matteHeightHold = { height: null };
     this.lastCue = null;
     this.held = null;
     this.streak = [];
@@ -481,7 +489,8 @@ export class VirtualStudio {
     if (!this.segmenter) await this.engageChoice(this.segmenterChoice);
     else if (!this.segmenter.getStatus().ready) await this.segmenter.load();
     await this.loadWood();
-    await this.loadPlate(this.variant);
+    this.queuePlate();
+    await this.plateGate.pending;
     this.compositor.setGrade(this.grade);
     this.compositor.drawPlate();
     this.emit();
@@ -500,11 +509,21 @@ export class VirtualStudio {
     this.compositor?.setDeskFrame(this.variant, spec.deskFar > 1 ? 1.05 : spec.deskFar);
   }
 
-  private async loadPlate(variant: SetVariant): Promise<void> {
+  private queuePlate(): void {
+    const variant = this.variant;
+    const job = requestPlate(this.plateGate, variant.id, (token) => this.loadPlate(variant, token));
+    void job.catch(() => undefined);
+  }
+
+  private async loadPlate(variant: SetVariant, token: number): Promise<void> {
     const response = await fetch(variant.plateUrl);
     if (!response.ok) throw new Error(`Could not load the set plate ${variant.id}`);
-    const bitmap = await createImageBitmap(await response.blob());
-    this.compositor?.setPlate(bitmap);
+    const bitmap = await decodePlateBitmap(await response.blob());
+    if (token !== this.plateGate.token || !this.compositor) {
+      bitmap.close();
+      return;
+    }
+    this.compositor.setPlate(bitmap);
     this.pushDeskFrame();
     const stats = analyzePlate(bitmap);
     if (stats.lab && stats.linearMean && stats.keyLinear) {
@@ -517,7 +536,7 @@ export class VirtualStudio {
     }
     bitmap.close();
     if (this.running) this.resetHistory = true;
-    else this.compositor?.drawPlate();
+    else this.compositor.drawPlate();
     this.emit();
   }
 
@@ -629,15 +648,17 @@ export class VirtualStudio {
     const framed = this.features.camera;
     const hands = this.armReach > 0.5 && framed && this.deskOn;
     const spec = this.deskOn ? FRAME_PRESETS[this.frameId] : NO_DESK_FRAME;
-    const target = seatBehindDesk(
+    this.placement = stepPlacement(
+      this.placement,
+      this.matteHeightHold,
       framed ? this.lastCue : null,
       this.lastBounds,
       this.variant,
       framed,
       spec,
       this.lastShoulders,
+      this.offline ? 1 : 0.22,
     );
-    this.placement = framed ? lerpPlacement(this.placement, target, this.offline ? 1 : 0.22) : target;
     const deskEdge = spec.deskFar;
     const plate = this.plateStats.get(this.variant.id);
     let timing;

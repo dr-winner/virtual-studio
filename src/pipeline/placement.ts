@@ -105,11 +105,7 @@ export function seatBehindDesk(
         // desk=0. A small webcam subject stays at least life size. A wide shot
         // grows to about 1.5–1.75×, and never past the frame.
         if (matteH < 0.65) {
-          scale = Math.max(scale, 1);
-          if (matteH < 0.5) {
-            const t = clamp((0.5 - matteH) / 0.5, 0, 1);
-            scale = Math.max(scale, 1.5 + 0.25 * t);
-          }
+          scale = Math.max(scale, deskOffScaleFloor(matteH));
           const fit = 0.98 / matteH;
           scale = Math.min(scale, Math.max(1, fit));
         }
@@ -194,6 +190,69 @@ export function placementFor(
     targetY: target.targetBottom,
     perspective: target.perspective,
   };
+}
+
+/**
+ * Minimum scale for a chest-up subject. Under 65% of the frame, do not shrink.
+ * Under 50%, grow to about 1.5–1.75×, and stay inside the frame.
+ * Returns 0 when this height does not need a floor.
+ */
+export function deskOffScaleFloor(matteHeight: number): number {
+  if (!(matteHeight > 0) || !(matteHeight < 0.65)) return 0;
+  let floor = 1;
+  if (matteHeight < 0.5) {
+    const t = clamp((0.5 - matteHeight) / 0.5, 0, 1);
+    floor = 1.5 + 0.25 * t;
+  }
+  const fit = 0.98 / Math.max(matteHeight, 0.05);
+  return Math.min(floor, Math.max(1, fit));
+}
+
+/**
+ * Matte height for the scale floor. A shorter box is trusted quickly. A taller
+ * box, the usual ghost or a jitter spike, barely moves the hold, so one wide
+ * frame cannot cancel the floor.
+ */
+export function trackMatteHeight(held: number | null, measured: number): number {
+  if (held === null || !Number.isFinite(held)) return measured;
+  const gain = measured < held ? 0.65 : 0.08;
+  return held + (measured - held) * gain;
+}
+
+/** Raise scale without letting the feet leave the bottom of the frame. */
+export function raiseScaleKeepBottom(placement: Placement, minScale: number): Placement {
+  if (!(minScale > 0) || placement.scale >= minScale - 1e-4) return placement;
+  const span = placement.scale > 1e-4 ? (1 - placement.targetY) / placement.scale : 0;
+  return { ...placement, scale: minScale, targetY: 1 - span * minScale };
+}
+
+export type MatteHeightHold = { height: number | null };
+
+/**
+ * One frame of placement. Smooth toward the raw seat, then apply the desk-off
+ * floor to the smoothed scale using the held matte height, not this frame's
+ * noisy box.
+ */
+export function stepPlacement(
+  previous: Placement,
+  hold: MatteHeightHold,
+  cue: PortraitCue | null,
+  bounds: Bounds | null,
+  target: PlacementTarget & { deskEdge: number },
+  enabled: boolean,
+  frame: FrameSpec | null,
+  sourceShoulders: number | null,
+  mix: number,
+): Placement {
+  const deskOff = (frame?.deskFar ?? target.deskEdge) > 1;
+  if (deskOff && bounds && bounds.height > 0.05) {
+    const measured = Math.min(0.999, bounds.y + bounds.height) - bounds.y;
+    hold.height = trackMatteHeight(hold.height, measured);
+  }
+  const raw = seatBehindDesk(cue, bounds, target, enabled, frame, sourceShoulders);
+  const mixed = enabled ? lerpPlacement(previous, raw, mix) : raw;
+  if (!deskOff || !enabled || hold.height === null) return mixed;
+  return raiseScaleKeepBottom(mixed, deskOffScaleFloor(hold.height));
 }
 
 export function lerpPlacement(a: Placement, b: Placement, t: number): Placement {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deskDisabled, deskRequested, fileInputUrl, frameRequested, offlineRequested, segmenterRequested } from "../src/ui/file-input.ts";
+import { deskDisabled, deskRequested, fileInputUrl, frameRequested, offlineRequested, segmenterRequested, setRequested } from "../src/ui/file-input.ts";
 
 const page = "http://127.0.0.1:4173/";
 
@@ -30,6 +30,10 @@ test("offline and segmenter params stay on this origin", () => {
   assert.equal(deskRequested(page), false);
   assert.equal(segmenterRequested(`${page}?segmenter=mediapipe-selfie`), "mediapipe-selfie");
   assert.equal(segmenterRequested(`${page}?segmenter=other`), null);
+  assert.equal(setRequested(`${page}?set=comfy-cafe`), "comfy-cafe");
+  assert.equal(setRequested(`${page}?set=loft-window`), "loft-window");
+  assert.equal(setRequested(`${page}?set=nope`), null);
+  assert.equal(setRequested(page), null);
 });
 
 test("a missing param stays on the camera buttons", () => {

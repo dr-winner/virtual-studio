@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { boundsOf, fillSmallHoles, handsForward, keepCore, keepLargestComponent, portraitCue, shouldInvertMask, trimForegroundProp } from "../src/pipeline/mask.ts";
-import { deskSampleY, IDENTITY_PLACEMENT, placementFor, screenY, seatBehindDesk } from "../src/pipeline/placement.ts";
+import { deskSampleY, IDENTITY_PLACEMENT, placementFor, screenY, seatBehindDesk, stepPlacement, type MatteHeightHold } from "../src/pipeline/placement.ts";
 import { NO_DESK_FRAME } from "../src/pipeline/framing.ts";
 import { SETS } from "../src/pipeline/sets.ts";
 
@@ -233,6 +233,46 @@ test("a medium chest-up subject under 0.65 tall is not shrunk", () => {
     0.7,
   );
   assert.ok(close.scale < 1, `a tall crop can still come in, scale ${close.scale}`);
+});
+
+test("noisy wide-shot boxes stay above the scale floor across frames", () => {
+  const heights = [0.42, 0.44, 0.78, 0.41, 0.91, 0.43, 0.4];
+  const hold: MatteHeightHold = { height: null };
+  let placement = { ...IDENTITY_PLACEMENT };
+  const scales: number[] = [];
+  for (const mix of [0.22, 1]) {
+    hold.height = null;
+    placement = { ...IDENTITY_PLACEMENT };
+    for (const height of heights) {
+      const bounds = { x: 0.3, y: Math.max(0, 0.99 - height), width: 0.36, height };
+      const cue = { eyeX: 0.5, eyeY: bounds.y + height * 0.4, head: 0.46 };
+      placement = stepPlacement(placement, hold, cue, bounds, loft, true, NO_DESK_FRAME, 0.7, mix);
+      scales.push(placement.scale);
+      if (mix === 1) {
+        const sourceBottom = Math.min(0.999, bounds.y + bounds.height);
+        const bottom = screenY(sourceBottom, placement.anchorY, placement.scale, placement.targetY);
+        assert.ok(Math.abs(bottom - 1) < 0.02, `height ${height} bottom ${bottom}`);
+      }
+    }
+  }
+  for (const scale of scales) assert.ok(scale >= 1.5, `scale ${scale} from ${scales.map((n) => n.toFixed(2)).join(",")}`);
+
+  const tall: MatteHeightHold = { height: null };
+  let close = { ...IDENTITY_PLACEMENT };
+  for (let i = 0; i < 6; i++) {
+    close = stepPlacement(
+      close,
+      tall,
+      { eyeX: 0.5, eyeY: 0.28, head: 0.5 },
+      { x: 0.08, y: 0.04, width: 0.84, height: 0.92 },
+      loft,
+      true,
+      NO_DESK_FRAME,
+      0.7,
+      1,
+    );
+  }
+  assert.ok(close.scale < 1, `a steady tall crop can still come in, scale ${close.scale}`);
 });
 
 test("camera match off does not move the seat", () => {

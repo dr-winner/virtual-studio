@@ -14,11 +14,14 @@ window.dispatchEvent(new CustomEvent("vs-step", { detail }));
 await detail.ready;
 ```
 
+`?set=comfy-cafe` (any set id) selects that plate before the first draw.
+
 `ready` resolves only after:
 
-1. `video.currentTime` has seeked and the decoded frame is available (`seeked`, then `requestVideoFrameCallback`, with a short fallback).
-2. Segmentation has run on that bitmap.
-3. The temporal blend has stepped by the media delta from the previous step (not wall-clock time, and not a history reset).
-4. The composite has been drawn to the program canvas.
+1. The selected set plate has been decoded and uploaded. Frame 0 uses that plate.
+2. `video.currentTime` has seeked and the decoded frame is available (`seeked`, then `requestVideoFrameCallback`, with a short fallback).
+3. Segmentation has run on that bitmap.
+4. The temporal blend has stepped by the media delta from the previous step (not wall-clock time, and not a history reset).
+5. The composite has been drawn to the program canvas.
 
 The subject is on that canvas when the matte has a person. A step does not drop the subject while the decoder catches up, and it does not hold the previous matte across the step.
